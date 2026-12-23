@@ -172,6 +172,8 @@ const DEFAULT_SETTINGS = {
   // preview = 미리보기로만 쌓고 직원이 눌러 등록 / commit = 바로 등록(연락처 이상 건은 발송 보류)
   // 처음 일주일은 미리보기로 결과를 눈으로 확인한 뒤 바꾼다.
   ecount_sync_mode: 'preview',
+  // PC 의 photo_sync.ini token 과 같은 값. 환경변수 STONEKIM_SYNC_TOKEN 이 있으면 그쪽이 우선
+  ecount_sync_token: '',
   // 비어 있으면 제한 없음. 번호가 하나라도 있으면 그 번호에만 발송된다(실전 테스트용 안전장치).
   send_allowlist: '',
   // 알림톡 심사 통과를 위해 기본값은 정보성 문구.

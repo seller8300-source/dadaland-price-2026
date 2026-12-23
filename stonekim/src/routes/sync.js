@@ -24,8 +24,10 @@ const HOLD_WARNINGS = {
   NAME_IS_PHONE: '자동 등록 · 거래처명이 전화번호',
 };
 
+// Render 환경변수가 우선이고, 없으면 관리자 설정 화면에서 넣은 값을 쓴다.
+// (Render 계정에 들어갈 수 없는 관리자도 연결을 켜고 끌 수 있게)
 function token() {
-  return String(process.env.STONEKIM_SYNC_TOKEN || '').trim();
+  return String(process.env.STONEKIM_SYNC_TOKEN || getSetting('ecount_sync_token', '') || '').trim();
 }
 
 /** 길이가 달라도 시간 차이로 토큰이 새지 않게 해시끼리 비교한다. */
@@ -142,4 +144,4 @@ async function handle(req, res, url) {
   return handleSync(req, res);
 }
 
-module.exports = { handle, holdReason, syncMode, SYNC_USER };
+module.exports = { handle, holdReason, syncMode, token, SYNC_USER, MIN_TOKEN_LENGTH: 24 };

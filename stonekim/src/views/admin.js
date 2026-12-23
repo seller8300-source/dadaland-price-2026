@@ -971,9 +971,22 @@ function settingsPage({ session, flash, settings, audits, provider, baseUrl, rew
           <option value="commit" ${settings.ecount_sync_mode === 'commit' ? 'selected' : ''}>바로 등록 — 연락처가 이상한 건만 발송 보류</option>
         </select>
         <div class="hint">${settings.ecount_sync_ready
-          ? '연결 준비됨. 처음 일주일은 <b>미리보기만</b>으로 두고 결과를 확인한 뒤 바꾸세요.'
-          : '아직 연결 전입니다 (Render 환경변수 STONEKIM_SYNC_TOKEN 이 없음).'}<br>
+          ? '✅ 연결 준비됨. 처음 일주일은 <b>미리보기만</b>으로 두고 결과를 확인한 뒤 바꾸세요.'
+          : '아직 연결 전입니다. 아래 연결 토큰을 넣으면 켜집니다.'}<br>
           바로 등록이어도 발송 허용 번호 · 일일 한도 · 제외 명단은 그대로 적용됩니다.</div></div>
+    </div>
+    <div class="row">
+      <div class="field" style="margin:0;flex:1"><label>이카운트 자동 등록 연결 토큰</label>
+        ${settings.ecount_sync_token_source === 'env'
+          ? '<div class="hint">Render 환경변수(STONEKIM_SYNC_TOKEN)로 설정돼 있어 여기서는 바꿀 수 없습니다.</div>'
+          : `<input type="password" name="ecount_sync_token" value="" autocomplete="new-password"
+              placeholder="${settings.ecount_sync_token_source === 'setting' ? '설정됨 — 바꿀 때만 새로 붙여넣기' : '사무실 PC photo_sync.ini 의 token 값을 붙여넣기'}"
+              style="width:100%;max-width:420px">
+            <div class="hint">비밀번호처럼 다룹니다. 저장 뒤에는 화면에 다시 보이지 않고, 비워 두고 저장하면 기존 값이 유지됩니다.
+            ${settings.ecount_sync_token_source === 'setting'
+              ? '<br><label style="font-weight:normal"><input type="checkbox" name="ecount_sync_token_clear" value="1"> 토큰 지우기 (자동 등록 입구를 닫음)</label>'
+              : ''}</div>`}
+      </div>
     </div>
     <div class="row">
       <div class="field" style="margin:0;flex:1"><label>발송 허용 번호 (쉼표로 구분 · 비우면 전체 발송)</label>

@@ -24,6 +24,7 @@ const MAX_UPLOAD_BYTES = Number(process.env.STONEKIM_MAX_UPLOAD_BYTES || 120 * 1
 /** 안전한 플래시 메시지 (임의 문자열을 URL 로 실어 나르지 않는다) */
 const FLASH = {
   saved: () => ['ok', '저장했습니다.'],
+  saved_token_bad: () => ['err', '다른 설정은 저장했지만, 연결 토큰은 너무 짧거나 띄어쓰기가 있어 넣지 않았습니다. photo_sync.ini 의 token 값을 그대로 붙여넣으세요.'],
   sent: (n) => ['ok', `메시지를 발송했습니다.${n ? ` (${n})` : ''}`],
   send_failed: () => ['err', '발송에 실패했습니다. 발송 로그를 확인해 주세요.'],
   stopped: (n) => ['ok', `예약된 메시지 ${n || 0}건을 중단했습니다.`],
@@ -578,7 +579,9 @@ function settingsPage(req, res, url, session) {
         brand_logo_url: getSetting('brand_logo_url'),
         daily_send_limit: getSetting('daily_send_limit'),
         ecount_sync_mode: getSetting('ecount_sync_mode'),
-        ecount_sync_ready: !!String(process.env.STONEKIM_SYNC_TOKEN || '').trim(),
+        ecount_sync_ready: require('./sync').token().length >= 24,
+        ecount_sync_token_source: String(process.env.STONEKIM_SYNC_TOKEN || '').trim() ? 'env'
+          : (getSetting('ecount_sync_token') ? 'setting' : ''),
         send_stages: String(scheduler.stageLimit()),
         send_allowlist: scheduler.allowlist().map(formatPhone).join(', '),
         message_variant: templates.currentVariant(),
@@ -628,6 +631,16 @@ async function settingsSave(req, res, session) {
   if (fields.ecount_sync_mode !== undefined) {
     setSetting('ecount_sync_mode', fields.ecount_sync_mode === 'commit' ? 'commit' : 'preview');
   }
+  // 토큰은 화면에 다시 보여주지 않는다. 칸이 비어 있으면 기존 값을 그대로 둔다.
+  let tokenRejected = false;
+  if (fields.ecount_sync_token_clear === '1') {
+    setSetting('ecount_sync_token', '');
+  } else if (String(fields.ecount_sync_token || '').trim()) {
+    const value = String(fields.ecount_sync_token).trim();
+    // 다른 설정까지 날아가지 않게, 토큰만 넣지 않고 나머지는 계속 저장한다
+    if (value.length < 24 || /\s/.test(value)) tokenRejected = true;
+    else setSetting('ecount_sync_token', value);
+  }
   setSetting('message_variant', templates.variantOf(fields.message_variant));
   const stages = Math.min(3, Math.max(1, Math.round(Number(fields.send_stages) || 3)));
   setSetting('send_stages', stages);
@@ -652,7 +665,7 @@ async function settingsSave(req, res, session) {
   setSetting('spec_groups', String(fields.spec_groups || '')
     .split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean).join('\n'));
   audit(session, 'SETTINGS_UPDATE', null, null, http.clientIp(req));
-  return http.redirect(res, flashUrl('/admin/settings', 'saved'));
+  return http.redirect(res, flashUrl('/admin/settings', tokenRejected ? 'saved_token_bad' : 'saved'));
 }
 
 /**
