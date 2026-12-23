@@ -82,3 +82,27 @@ test('빈 칸으로 저장하면 기존 토큰이 유지되고, 지우기를 체
   await saveSettings(session, { ecount_sync_token_clear: '1' });
   assert.equal((await post(TOKEN)).status, 404);
 });
+
+test('대시보드에 연락처 확인 필요 건과 등록하지 못한 전표가 같이 보인다', async () => {
+  const { setSetting } = require('../src/db');
+  const session = await login();
+  await saveSettings(session, { ecount_sync_token: TOKEN, ecount_sync_mode: 'commit' });
+  const body = ['일자-No.,거래처명,연락처,품목명',
+    '2026/12/02 -1,섞인고객,김소장 010-4000-0011,[SF]T-A013',
+    '2026/12/02 -2,번호없는고객,031-000-0000,[SF]T-A013'].join('\n');
+  const data = await (await fetch(`${base}/api/ecount-sync`, {
+    method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }, body,
+  })).json();
+  assert.equal(data.held, 1);
+  assert.equal(data.problems.length, 1);
+
+  const dash = await (await fetch(`${base}/admin`, { headers: { cookie: session.cookie } })).text();
+  assert.match(dash, /연락처 확인이 필요한 주문이 <b>1건/);
+  assert.match(dash, /등록하지 못한 전표 1건/);
+  assert.match(dash, /번호없는고객/);
+
+  const list = await (await fetch(`${base}/admin/projects?filter=phone_check`, { headers: { cookie: session.cookie } })).text();
+  assert.match(list, /2026\/12\/02 -1/);
+  assert.doesNotMatch(list, /2026\/12\/02 -2/);
+  setSetting('ecount_sync_mode', 'preview');
+});

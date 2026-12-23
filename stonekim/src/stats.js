@@ -86,6 +86,11 @@ function dashboard(month = currentMonth()) {
     reward_paid_amount: rewardPaid.total,
     pending_review: pendingReview,
     scheduled_ahead: scheduledAhead,
+    // 이카운트 자동 등록에서 연락처가 깔끔하지 않아 발송 보류로 들어간 주문 (월과 무관하게 남은 것 전부)
+    phone_check: one(
+      `SELECT COUNT(*) AS c FROM projects
+        WHERE message_excluded = 1 AND excluded_reason LIKE '자동 등록%' AND status <> 'PHOTO_SUBMITTED'`
+    ).c,
   };
 }
 

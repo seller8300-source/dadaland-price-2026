@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('node:crypto');
-const { getDb, getSetting, audit } = require('../db');
+const { getDb, getSetting, setSetting, audit } = require('../db');
 const http = require('../http');
 const importer = require('../import');
 const { toDateString } = require('../util');
@@ -107,6 +107,12 @@ async function handleSync(req, res) {
     fileName, rows: parsed.rows, summary: parsed.summary, username: SYNC_USER,
   });
   const already = parsed.rows.filter((row) => (row.errors || []).some((e) => e.code === 'DUP_DB')).length;
+  // 대시보드에서 '등록하지 못한 전표'를 보여주기 위해 마지막 매일 동기화 결과를 남긴다
+  // (텔레그램만으로는 놓치기 쉬워서 화면에서도 한 번 더 보이게)
+  const problems = rowProblems(parsed.rows);
+  if (!backfill) {
+    setSetting('ecount_sync_last', JSON.stringify({ at: new Date().toISOString(), problems }));
+  }
   const base = {
     ok: true,
     mode,
@@ -115,7 +121,7 @@ async function handleSync(req, res) {
     valid: parsed.summary.valid,
     already_registered: already,
     canceled_rows: parsed.summary.canceled,
-    problems: rowProblems(parsed.rows),
+    problems,
   };
 
   if (mode === 'preview') {

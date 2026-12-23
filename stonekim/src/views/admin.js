@@ -299,7 +299,7 @@ function pct(value) {
   return `${(Number(value || 0) * 100).toFixed(1)}%`;
 }
 
-function dashboardPage({ stats, kpi, session, flash, recent }) {
+function dashboardPage({ stats, kpi, session, flash, recent, syncLast = null }) {
   const tile = (k, v, extra = '', hi = false) =>
     `<div class="tile${hi ? ' hi' : ''}"><div class="k">${escapeHtml(k)}</div><div class="v">${v}${extra}</div></div>`;
 
@@ -324,6 +324,19 @@ ${
   stats.pending_review
     ? `<div class="todo"><span>📷 검수를 기다리는 사진이 <b>${stats.pending_review}건</b> 있습니다.</span>
          <a class="btn sm" href="/admin/review">사진 검수하러 가기</a></div>`
+    : ''
+}
+${
+  stats.phone_check
+    ? `<div class="todo"><span>📞 연락처 확인이 필요한 주문이 <b>${stats.phone_check}건</b> 있습니다. 번호를 확인하고 <b>발송 제외 해제</b>를 눌러야 나갑니다.</span>
+         <a class="btn sm" href="/admin/projects?filter=phone_check">확인하러 가기</a></div>`
+    : ''
+}
+${
+  syncLast && syncLast.problems && syncLast.problems.length
+    ? `<div class="todo"><span>⚠️ ${escapeHtml(fmtDateTime(syncLast.at))} 이카운트 자동 등록에서 <b>휴대폰 번호가 없거나 이상해 등록하지 못한 전표 ${syncLast.problems.length}건</b>
+         — 이카운트에서 연락처를 고치면 다음 날 다시 가져옵니다.<br>
+         <small>${syncLast.problems.slice(0, 10).map((p) => escapeHtml(`${p.order_number} ${p.customer_name || ''}`)).join(' · ')}${syncLast.problems.length > 10 ? ' …' : ''}</small></span></div>`
     : ''
 }
 <div class="grid g4" style="margin-bottom:12px">
@@ -390,6 +403,7 @@ const FILTERS = [
   ['reward_review', '리워드 검토'],
   ['reward_done', '리워드 완료'],
   ['excluded', '발송제외'],
+  ['phone_check', '연락처 확인'],
 ];
 
 function projectsPage({ rows, filter, query, page, pages, total, session, flash }) {

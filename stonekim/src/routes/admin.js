@@ -146,6 +146,7 @@ const FILTER_SQL = {
   reward_review: "EXISTS (SELECT 1 FROM rewards r WHERE r.project_id = p.project_id AND r.status = 'PENDING')",
   reward_done: "EXISTS (SELECT 1 FROM rewards r WHERE r.project_id = p.project_id AND r.status = 'PAID')",
   excluded: 'p.message_excluded = 1',
+  phone_check: "p.message_excluded = 1 AND p.excluded_reason LIKE '자동 등록%' AND p.status <> 'PHOTO_SUBMITTED'",
 };
 
 function listProjects({ filter = 'all', query = '', page = 1 }) {
@@ -192,6 +193,9 @@ function dashboard(req, res, url, session) {
     view.dashboardPage({
       stats: stats.dashboard(),
       kpi: stats.kpi(),
+      syncLast: (() => {
+        try { return JSON.parse(getSetting('ecount_sync_last', '') || 'null'); } catch { return null; }
+      })(),
       recent,
       session,
       flash: flashFrom(url),
