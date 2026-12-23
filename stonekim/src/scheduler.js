@@ -45,11 +45,16 @@ function uploadUrl(token) {
 /**
  * 1차 메시지 발송 예정 시각.
  * - 시공예정일이 있으면 시공예정일 +2일
- * - 없으면 출고일 +14일
+ * - 없으면 출고일 + first_delay_days (기본 7일, 설정에서 변경)
  */
+function firstDelayDays() {
+  const value = Math.round(Number(getSetting('first_delay_days', '7')));
+  return Number.isFinite(value) ? Math.min(60, Math.max(0, value)) : 7;
+}
+
 function computeFirstScheduleAt(project, hour = 10) {
   if (project.installation_date) return dateStringPlusDays(project.installation_date, 2, hour);
-  return dateStringPlusDays(project.ship_date, 14, hour);
+  return dateStringPlusDays(project.ship_date, firstDelayDays(), hour);
 }
 
 /** 후속 메시지 발송 예정 시각 (직전 발송 시각 기준) */
@@ -220,6 +225,7 @@ function scheduleFollowUp(projectId, prevType, prevSentAt) {
   if (!stageEnabled(nextType)) return null; // 설정한 단계까지만 자동 발송
   const project = getProject(projectId);
   if (!project || project.message_excluded || STOP_STATUSES.has(project.status)) return null;
+  if (project.followup_off) return null; // '1차만' 으로 등록된 지난 주문
   const at = computeFollowUpAt(nextType, prevSentAt, sendHour());
   if (!at) return null;
   return insertScheduled(projectId, nextType, at);
@@ -483,6 +489,7 @@ module.exports = {
   baseUrl,
   uploadUrl,
   computeFirstScheduleAt,
+  firstDelayDays,
   computeFollowUpAt,
   scheduleFirstMessage,
   scheduleSpecGuide,

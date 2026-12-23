@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { useTempData } = require('./helper');
 useTempData('scheduler');
 
-const { getDb } = require('../src/db');
+const { getDb, setSetting } = require('../src/db');
 const scheduler = require('../src/scheduler');
 const { randomToken, nowIso, toDateString } = require('../src/util');
 
@@ -35,11 +35,19 @@ test('시공예정일이 있으면 1차 메시지는 시공예정일 +2일에 �
   assert.equal(toDateString(new Date(message.scheduled_at)), '2026-09-30');
 });
 
-test('시공예정일이 없으면 출고일 +14일에 예약된다', () => {
+test('시공예정일이 없으면 출고일 + 설정 일수(기본 7일)에 예약된다', () => {
+  const id7 = createProject({ order: 'SK102-7', shipDate: '2026-09-20' });
+  scheduler.scheduleFirstMessage(id7);
+  assert.equal(toDateString(new Date(messagesOf(id7)[0].scheduled_at)), '2026-09-27');
+});
+
+test('1차 일수 설정을 14로 바꾸면 출고일 +14일에 예약된다', () => {
+  setSetting('first_delay_days', '14');
   const id = createProject({ order: 'SK102', shipDate: '2026-09-20' });
   scheduler.scheduleFirstMessage(id);
   const [message] = messagesOf(id);
   assert.equal(toDateString(new Date(message.scheduled_at)), '2026-10-04');
+  setSetting('first_delay_days', '7');
 });
 
 test('중복 예약은 생성되지 않는다', () => {

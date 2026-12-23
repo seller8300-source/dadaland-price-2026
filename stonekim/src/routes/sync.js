@@ -61,9 +61,11 @@ function discardOldPreviews(exceptBatchId) {
   getDb()
     .prepare(
       `UPDATE import_batches SET status = 'DISCARDED'
-        WHERE status = 'PREVIEW' AND created_by = ? AND batch_id <> ?`
+        WHERE status = 'PREVIEW' AND created_by = ? AND batch_id <> ?
+          AND file_name LIKE ?`
     )
-    .run(SYNC_USER, exceptBatchId);
+    // 지난 판매분 일괄 묶음은 사람이 확인할 때까지 남겨 둔다 — 매일 묶음만 치운다
+    .run(SYNC_USER, exceptBatchId, `${SYNC_FILE_PREFIX}%`);
 }
 
 function rowProblems(rows) {
@@ -94,8 +96,13 @@ async function handleSync(req, res) {
     return http.json(res, { ok: false, error: `필수 열 없음: ${missing.join(', ')}` }, 400);
   }
 
-  const mode = syncMode();
-  const fileName = `${SYNC_FILE_PREFIX} ${toDateString(new Date())}`;
+  // 지난 판매분을 한꺼번에 보낼 때(?kind=backfill)는 설정과 상관없이 항상 미리보기로만 둔다.
+  // 수백 명에게 한 번에 나가는 일이라 사람이 화면에서 보고 '등록'을 눌러야 한다.
+  const backfill = new URL(req.url, 'http://x').searchParams.get('kind') === 'backfill';
+  const mode = backfill ? 'preview' : syncMode();
+  const fileName = backfill
+    ? `이카운트 일괄 (지난 판매분) ${toDateString(new Date())}`
+    : `${SYNC_FILE_PREFIX} ${toDateString(new Date())}`;
   const batchId = importer.saveBatch({
     fileName, rows: parsed.rows, summary: parsed.summary, username: SYNC_USER,
   });
@@ -112,7 +119,7 @@ async function handleSync(req, res) {
   };
 
   if (mode === 'preview') {
-    discardOldPreviews(batchId);
+    if (!backfill) discardOldPreviews(batchId);
     audit(null, 'ECOUNT_SYNC', batchId, `preview total=${base.total} valid=${base.valid}`, http.clientIp(req));
     return http.json(res, base);
   }

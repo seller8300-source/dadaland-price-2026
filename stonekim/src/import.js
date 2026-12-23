@@ -19,6 +19,8 @@ const HEADER_ALIASES = {
   site_name: ['현장명', '현장', '납품현장', '납품처', '납품장소', 'site', 'site_name'],
   region: ['현장지역', '지역', '시공지역', '주소', '납품주소', 'region'],
   installation_date: ['시공예정일', '시공일', '시공예정', '설치예정일', '설치일', 'installation_date'],
+  // '1차만' 이면 1차 뒤 후속(2차·최종)을 예약하지 않는다. 몇 달 지난 주문을 한꺼번에 안내할 때 쓴다.
+  followup: ['후속', '후속발송', '후속안내', 'followup'],
   sales_manager: ['담당자', '영업담당', '담당', '영업사원', '담당자명', '사원(담당)명', '사원명', '담당사원', 'manager', 'sales_manager'],
 };
 
@@ -128,6 +130,7 @@ function parseUpload(buffer, fileName, options = {}) {
       site_name: pick('site_name'),
       region: pick('region'),
       sales_manager: pick('sales_manager'),
+      followup_off: /1차만|없음|안\s*함|^off$|^0$/i.test(String(pick('followup') || '').trim()) ? 1 : 0,
       amount_raw: pick('amount'),
     };
     // ERP 판매내역에서 취소·반품은 수량 또는 금액이 마이너스로 잡힌다.
@@ -295,8 +298,8 @@ function commitBatch(batchId, options = {}) {
     `INSERT INTO projects
       (order_number, customer_id, product, quantity, ship_date, installation_date,
        site_name, region, sales_manager, upload_token, status, message_excluded,
-       excluded_reason, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?, 'READY', ?, ?, ?, ?)`
+       excluded_reason, followup_off, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?, 'READY', ?, ?, ?, ?, ?)`
   );
 
   db.exec('BEGIN');
@@ -336,7 +339,8 @@ function commitBatch(batchId, options = {}) {
         row.ship_date, row.installation_date || null, row.site_name || null,
         row.region || null, row.sales_manager || null, randomToken(),
         hold ? 1 : 0,
-        excludedBy || heldBy || (options.hold ? '업로드 시 발송 보류' : null), ts, ts
+        excludedBy || heldBy || (options.hold ? '업로드 시 발송 보류' : null),
+        row.followup_off ? 1 : 0, ts, ts
       );
       if (excludedBy) result.excluded_by_list++;
       if (heldBy) result.held++;

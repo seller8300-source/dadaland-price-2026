@@ -588,6 +588,7 @@ function settingsPage(req, res, url, session) {
         min_photos: getSetting('min_photos'),
         max_photos: getSetting('max_photos'),
         send_hour_kst: getSetting('send_hour_kst'),
+        first_delay_days: getSetting('first_delay_days'),
         test_phone: getSetting('test_phone'),
         exclude_list: getSetting('exclude_list'),
         dedupe_days: getSetting('dedupe_days'),
@@ -624,6 +625,10 @@ async function settingsSave(req, res, session) {
   setSetting('max_photos', max);
   const hour = Math.max(0, Math.min(23, Number(fields.send_hour_kst)));
   setSetting('send_hour_kst', Number.isFinite(hour) ? hour : 10);
+  if (fields.first_delay_days !== undefined && String(fields.first_delay_days).trim() !== '') {
+    const delay = Math.round(Number(fields.first_delay_days));
+    if (Number.isFinite(delay)) setSetting('first_delay_days', Math.min(60, Math.max(0, delay)));
+  }
   setSetting('test_phone', normalizePhone(fields.test_phone) || '');
   setSetting('brand_logo_url', String(fields.brand_logo_url || '').trim().slice(0, 500));
   setSetting('daily_send_limit', Math.max(0, Math.round(Number(fields.daily_send_limit) || 0)));

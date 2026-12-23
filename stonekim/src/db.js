@@ -172,6 +172,8 @@ const DEFAULT_SETTINGS = {
   // preview = 미리보기로만 쌓고 직원이 눌러 등록 / commit = 바로 등록(연락처 이상 건은 발송 보류)
   // 처음 일주일은 미리보기로 결과를 눈으로 확인한 뒤 바꾼다.
   ecount_sync_mode: 'preview',
+  // 시공예정일이 없을 때 1차를 출고일 며칠 뒤에 보낼지 (2026-12 대표님 결정: 14 → 7)
+  first_delay_days: '7',
   // PC 의 photo_sync.ini token 과 같은 값. 환경변수 STONEKIM_SYNC_TOKEN 이 있으면 그쪽이 우선
   ecount_sync_token: '',
   // 비어 있으면 제한 없음. 번호가 하나라도 있으면 그 번호에만 발송된다(실전 테스트용 안전장치).
@@ -249,6 +251,8 @@ function migrate(db) {
   addColumnIfMissing(db, 'projects', 'venue_name', 'TEXT');
   addColumnIfMissing(db, 'projects', 'reward_phone', 'TEXT');
   addColumnIfMissing(db, 'projects', 'show_name_consent', 'INTEGER NOT NULL DEFAULT 0');
+  // 1 이면 1차만 보내고 2차·최종은 예약하지 않는다 (지난 주문 일괄 안내용)
+  addColumnIfMissing(db, 'projects', 'followup_off', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'admin_users', 'role', "TEXT NOT NULL DEFAULT 'STAFF'");
   addColumnIfMissing(db, 'admin_users', 'active', 'INTEGER NOT NULL DEFAULT 1');
   addColumnIfMissing(db, 'admin_users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');

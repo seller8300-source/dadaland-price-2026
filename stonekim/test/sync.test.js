@@ -121,3 +121,40 @@ test('필수 열이 없으면 400', async () => {
   const res = await post('일자-No.,거래처명\n2026/01/01 -1,누구\n');
   assert.equal(res.status, 400);
 });
+
+test("후속 열이 '1차만' 이면 1차 뒤 2차를 예약하지 않는다", async () => {
+  const scheduler = require('../src/scheduler');
+  setSetting('ecount_sync_mode', 'commit');
+  setSetting('dedupe_days', '0');
+  const oldOrder = slip(-60, 41);
+  const newOrder = slip(-3, 42);
+  const body = ['일자-No.,거래처명,연락처,품목명,후속',
+    `${oldOrder},지난고객,010-3000-0041,[SF]T-A013,1차만`,
+    `${newOrder},이번달고객,010-3000-0042,[SF]T-A013,`].join('\n');
+  const data = await (await post(body)).json();
+  assert.equal(data.created, 2);
+  assert.equal(project(oldOrder).followup_off, 1);
+  assert.equal(project(newOrder).followup_off, 0);
+
+  // 1차가 나갔다고 치고 후속을 예약해 본다
+  const sentAt = new Date().toISOString();
+  assert.equal(scheduler.scheduleFollowUp(project(oldOrder).project_id, 'FIRST', sentAt), null);
+  assert.ok(scheduler.scheduleFollowUp(project(newOrder).project_id, 'FIRST', sentAt));
+});
+
+test('지난 판매분(kind=backfill)은 바로 등록 설정이어도 미리보기로만 남고, 매일 묶음이 치우지 않는다', async () => {
+  setSetting('ecount_sync_mode', 'commit');
+  const order = slip(-90, 51);
+  const res = await fetch(`${base}/api/ecount-sync?kind=backfill`, {
+    method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` },
+    body: csv([`${order},일괄고객,010-3000-0051,[SF]T-A013,1,"1,000",김우금`]),
+  });
+  const data = await res.json();
+  assert.equal(data.mode, 'preview');
+  assert.equal(project(order), undefined);
+  setSetting('ecount_sync_mode', 'preview');
+  await post(csv([`${slip(-1, 52)},매일고객,010-3000-0052,[SF]T-A013,1,"1,000",김우금`]));
+  const kept = getDb().prepare('SELECT status, file_name FROM import_batches WHERE batch_id = ?').get(data.batch_id);
+  assert.equal(kept.status, 'PREVIEW');
+  assert.match(kept.file_name, /지난 판매분/);
+});

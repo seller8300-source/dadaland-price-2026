@@ -1056,6 +1056,8 @@ ${templateCard(templates)}
       <div class="field" style="margin:0"><label>최소 사진 수</label><input type="number" name="min_photos" min="1" max="10" value="${escapeHtml(settings.min_photos)}" style="width:110px"></div>
       <div class="field" style="margin:0"><label>최대 사진 수</label><input type="number" name="max_photos" min="1" max="20" value="${escapeHtml(settings.max_photos)}" style="width:110px"></div>
       <div class="field" style="margin:0"><label>발송 시각 (KST)</label><input type="number" name="send_hour_kst" min="0" max="23" value="${escapeHtml(settings.send_hour_kst)}" style="width:110px"></div>
+      <div class="field" style="margin:0"><label>1차 발송 (출고 며칠 뒤)</label><input type="number" name="first_delay_days" min="0" max="60" value="${escapeHtml(settings.first_delay_days || '7')}" style="width:110px">
+        <div class="hint">시공예정일을 알면 시공예정일 +2일이 우선합니다.</div></div>
       <div class="field" style="margin:0"><label>테스트 수신번호</label><input type="text" name="test_phone" value="${escapeHtml(settings.test_phone || '')}" style="width:170px"></div>
     </div>
     <button class="btn" type="submit">저장</button>
@@ -1204,7 +1206,7 @@ function newProjectPage({ session, flash, today, values }) {
         <input type="date" name="ship_date" value="${escapeHtml(v.ship_date || today)}" style="width:100%"></div>
       <div class="field"><label>시공예정일</label>
         <input type="date" name="installation_date" value="${escapeHtml(v.installation_date || '')}" style="width:100%">
-        <div class="hint">알면 꼭 넣으세요. 시공예정일+2일에 1차가 나갑니다. 비우면 출고일+14일.</div></div>
+        <div class="hint">알면 꼭 넣으세요. 시공예정일+2일에 1차가 나갑니다. 비우면 출고일 + 설정의 일수(기본 7일).</div></div>
     </div>
     <div class="g2 grid">
       <div class="field"><label>제품명</label>
