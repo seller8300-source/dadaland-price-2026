@@ -168,6 +168,10 @@ const DEFAULT_SETTINGS = {
   // 고객 화면 상단에 표시할 로고 이미지 주소 (비우면 STONE KIM 글자 로고)
   brand_logo_url: '',
   daily_send_limit: '0',
+  // 사무실 PC 가 이카운트 판매를 읽어 보내 줄 때의 처리 방식.
+  // preview = 미리보기로만 쌓고 직원이 눌러 등록 / commit = 바로 등록(연락처 이상 건은 발송 보류)
+  // 처음 일주일은 미리보기로 결과를 눈으로 확인한 뒤 바꾼다.
+  ecount_sync_mode: 'preview',
   // 비어 있으면 제한 없음. 번호가 하나라도 있으면 그 번호에만 발송된다(실전 테스트용 안전장치).
   send_allowlist: '',
   // 알림톡 심사 통과를 위해 기본값은 정보성 문구.

@@ -6,6 +6,7 @@ const http = require('./src/http');
 const scheduler = require('./src/scheduler');
 const customerRoutes = require('./src/routes/customer');
 const adminRoutes = require('./src/routes/admin');
+const syncRoutes = require('./src/routes/sync');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -19,6 +20,11 @@ async function router(req, res) {
 
   if (url.pathname.startsWith('/project/upload/')) {
     const handled = await customerRoutes.handle(req, res, url);
+    if (handled !== false) return handled;
+  }
+  // 사무실 PC 가 이카운트 판매를 보내는 입구 (관리자 세션이 아니라 토큰으로만 열린다)
+  if (url.pathname.startsWith('/api/')) {
+    const handled = await syncRoutes.handle(req, res, url);
     if (handled !== false) return handled;
   }
   if (url.pathname.startsWith('/admin')) {

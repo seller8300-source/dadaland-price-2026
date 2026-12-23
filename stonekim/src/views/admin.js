@@ -965,6 +965,17 @@ function settingsPage({ session, flash, settings, audits, provider, baseUrl, rew
         <div class="hint">소규모 오픈 시 하루 발송 건수를 제한합니다.</div></div>
     </div>
     <div class="row">
+      <div class="field" style="margin:0;flex:1"><label>이카운트 자동 등록 (사무실 PC가 매일 아침 판매를 보냄)</label>
+        <select name="ecount_sync_mode" style="max-width:420px">
+          <option value="preview" ${settings.ecount_sync_mode !== 'commit' ? 'selected' : ''}>미리보기만 — 직원이 엑셀 업로드 화면에서 확인 후 등록</option>
+          <option value="commit" ${settings.ecount_sync_mode === 'commit' ? 'selected' : ''}>바로 등록 — 연락처가 이상한 건만 발송 보류</option>
+        </select>
+        <div class="hint">${settings.ecount_sync_ready
+          ? '연결 준비됨. 처음 일주일은 <b>미리보기만</b>으로 두고 결과를 확인한 뒤 바꾸세요.'
+          : '아직 연결 전입니다 (Render 환경변수 STONEKIM_SYNC_TOKEN 이 없음).'}<br>
+          바로 등록이어도 발송 허용 번호 · 일일 한도 · 제외 명단은 그대로 적용됩니다.</div></div>
+    </div>
+    <div class="row">
       <div class="field" style="margin:0;flex:1"><label>발송 허용 번호 (쉼표로 구분 · 비우면 전체 발송)</label>
         <input type="text" name="send_allowlist" value="${escapeHtml(settings.send_allowlist)}" placeholder="010-1234-5678, 010-2222-3333" style="width:100%;max-width:420px">
         <div class="hint">값이 있으면 <b>그 번호에만</b> 발송됩니다. 실전 테스트 중에는 대표님 번호만 넣어 두세요.<br>

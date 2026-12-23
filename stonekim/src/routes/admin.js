@@ -577,6 +577,8 @@ function settingsPage(req, res, url, session) {
         done_notice: getSetting('done_notice'),
         brand_logo_url: getSetting('brand_logo_url'),
         daily_send_limit: getSetting('daily_send_limit'),
+        ecount_sync_mode: getSetting('ecount_sync_mode'),
+        ecount_sync_ready: !!String(process.env.STONEKIM_SYNC_TOKEN || '').trim(),
         send_stages: String(scheduler.stageLimit()),
         send_allowlist: scheduler.allowlist().map(formatPhone).join(', '),
         message_variant: templates.currentVariant(),
@@ -622,6 +624,10 @@ async function settingsSave(req, res, session) {
   setSetting('test_phone', normalizePhone(fields.test_phone) || '');
   setSetting('brand_logo_url', String(fields.brand_logo_url || '').trim().slice(0, 500));
   setSetting('daily_send_limit', Math.max(0, Math.round(Number(fields.daily_send_limit) || 0)));
+  // 화면에 칸이 없던 예전 폼으로 저장돼도 바뀌지 않게, 값이 올 때만 바꾼다
+  if (fields.ecount_sync_mode !== undefined) {
+    setSetting('ecount_sync_mode', fields.ecount_sync_mode === 'commit' ? 'commit' : 'preview');
+  }
   setSetting('message_variant', templates.variantOf(fields.message_variant));
   const stages = Math.min(3, Math.max(1, Math.round(Number(fields.send_stages) || 3)));
   setSetting('send_stages', stages);

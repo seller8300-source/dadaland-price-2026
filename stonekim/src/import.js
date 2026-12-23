@@ -290,7 +290,7 @@ function commitBatch(batchId, options = {}) {
   if (batch.status === 'COMMITTED') return { ok: false, error: '이미 등록된 업로드입니다.' };
 
   const now = new Date();
-  const result = { created: 0, skipped: 0, scheduled: 0, deferred: 0, canceled: 0, canceled_by_phone: 0, cancel_unmatched: 0, excluded_by_list: 0, spec_guided: 0, errors: [] };
+  const result = { created: 0, skipped: 0, scheduled: 0, deferred: 0, canceled: 0, canceled_by_phone: 0, cancel_unmatched: 0, excluded_by_list: 0, held: 0, spec_guided: 0, errors: [] };
   const insertProject = db.prepare(
     `INSERT INTO projects
       (order_number, customer_id, product, quantity, ship_date, installation_date,
@@ -326,16 +326,20 @@ function commitBatch(batchId, options = {}) {
       const customerId = findOrCreateCustomer(row.customer_name, row.phone);
       // 대리점·파트너 등 보내면 안 되는 곳은 등록은 하되 자동 발송에서 빼둔다
       const excludedBy = scheduler.excludedReasonFor(row);
-      const hold = options.hold || !!excludedBy;
+      // 이카운트 자동 등록은 사람이 미리보기를 보지 않는다. 그래서 직원 눈으로 걸러내던
+      // 건(연락처에 이름·번호가 섞인 건 등)은 등록만 하고 자동 발송은 보류해 둔다.
+      const heldBy = !excludedBy && typeof options.holdReason === 'function' ? options.holdReason(row) : null;
+      const hold = options.hold || !!excludedBy || !!heldBy;
       const ts = nowIso();
       insertProject.run(
         row.order_number, customerId, row.product || null, row.quantity || null,
         row.ship_date, row.installation_date || null, row.site_name || null,
         row.region || null, row.sales_manager || null, randomToken(),
         hold ? 1 : 0,
-        excludedBy || (options.hold ? '업로드 시 발송 보류' : null), ts, ts
+        excludedBy || heldBy || (options.hold ? '업로드 시 발송 보류' : null), ts, ts
       );
       if (excludedBy) result.excluded_by_list++;
+      if (heldBy) result.held++;
       const projectId = db.prepare('SELECT last_insert_rowid() AS id').get().id;
       result.created++;
 
