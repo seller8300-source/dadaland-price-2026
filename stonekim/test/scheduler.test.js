@@ -267,3 +267,33 @@ test('메시지 본문에 고유 업로드 링크가 포함된다', () => {
   assert.match(withReward, /http:\/\/test\.local\/project\/upload\/abc/);
   assert.match(withReward, /신세계상품권 3만원/);
 });
+
+test('잔액 부족으로 실패한 건만 다시 예약되고, 다른 실패는 그대로 둔다', () => {
+  const a = createProject({ order: 'SK901', shipDate: '2026-12-01' });
+  const b = createProject({ order: 'SK902', shipDate: '2026-12-01' });
+  const c = createProject({ order: 'SK903', shipDate: '2026-12-01' });
+  const ins = db.prepare(
+    `INSERT INTO messages (project_id, message_type, status, failure_reason, sent_at, channel, created_at)
+     VALUES (?, 'FIRST', 'FAILED', ?, ?, 'ALIMTALK', ?)`
+  );
+  ins.run(a, '알림톡 실패(NotEnoughBalance 보유 잔액이 부족하여 발송에 실패하였습니다.)', nowIso(), nowIso());
+  ins.run(b, '알림톡 실패(NotEnoughBalance 2 UNKNOWN: 보유 잔액이 부족)', nowIso(), nowIso());
+  ins.run(c, '알림톡 실패(수신번호 형식 오류)', nowIso(), nowIso());
+  // b 는 이미 1차 예약이 따로 있으니 건드리지 않는다
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, scheduled_at, created_at)
+              VALUES (?, 'FIRST', 'SCHEDULED', ?, ?)`).run(b, nowIso(), nowIso());
+  assert.equal(scheduler.balanceFailures(), 2);
+  const at = '2027-01-02T01:00:00.000Z';
+  assert.equal(scheduler.requeueBalanceFailures(at), 1);
+  const [ma] = messagesOf(a);
+  assert.equal(ma.status, 'SCHEDULED');
+  assert.equal(ma.scheduled_at, at);
+  assert.equal(ma.failure_reason, null);
+  assert.equal(messagesOf(c)[0].status, 'FAILED');
+  assert.equal(scheduler.balanceFailures(), 1);
+});
+
+test('다음 오전 10시: 10시 전이면 오늘, 지나면 내일', () => {
+  assert.equal(scheduler.nextTenAm(new Date('2026-12-29T00:30:00Z')), '2026-12-29T01:00:00.000Z');
+  assert.equal(scheduler.nextTenAm(new Date('2026-12-29T05:40:00Z')), '2026-12-30T01:00:00.000Z');
+});

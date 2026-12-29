@@ -404,6 +404,47 @@ async function processDue(now = new Date()) {
   return results;
 }
 
+/* --------------------------------------------- 잔액 부족으로 실패한 건 다시 보내기 */
+
+// 솔라피 충전금이 바닥나서 실패한 메시지. 번호나 문구 문제가 아니라 다시 보내면 나간다.
+const BALANCE_FAIL_SQL = `m.status = 'FAILED' AND m.project_id IS NOT NULL
+  AND (m.failure_reason LIKE '%NotEnoughBalance%' OR m.failure_reason LIKE '%잔액이 부족%')`;
+
+function balanceFailures() {
+  return getDb().prepare(`SELECT COUNT(*) AS c FROM messages m WHERE ${BALANCE_FAIL_SQL}`).get().c;
+}
+
+/**
+ * 잔액 부족으로 실패한 건을 다시 예약한다. at 은 ISO 시각(지금 또는 다음 10시).
+ * 발송 직전 확인(사진 등록·발송 제외·같은 번호 30일)은 그대로 다시 거친다.
+ * 같은 주문에 이미 같은 종류의 예약이 있으면 건드리지 않는다.
+ */
+function requeueBalanceFailures(at) {
+  const db = getDb();
+  const rows = db.prepare(`SELECT m.message_id, m.project_id, m.message_type FROM messages m WHERE ${BALANCE_FAIL_SQL}`).all();
+  const hasPending = db.prepare(
+    "SELECT 1 FROM messages WHERE project_id = ? AND message_type = ? AND status = 'SCHEDULED' LIMIT 1"
+  );
+  const update = db.prepare(
+    `UPDATE messages SET status = 'SCHEDULED', scheduled_at = ?, sent_at = NULL, channel = NULL,
+            failure_reason = NULL, provider_ref = NULL
+      WHERE message_id = ? AND status = 'FAILED'`
+  );
+  let n = 0;
+  for (const r of rows) {
+    if (hasPending.get(r.project_id, r.message_type)) continue;
+    n += update.run(at, r.message_id).changes;
+  }
+  return n;
+}
+
+/** 다음 오전 10시(KST). 지금이 10시 전이면 오늘 10시. */
+function nextTenAm(now = new Date()) {
+  const today = toDateString(now);
+  const todayTen = dateStringPlusDays(today, 0, 10);
+  return new Date(todayTen) > now ? todayTen : dateStringPlusDays(today, 1, 10);
+}
+
 /** 관리자 수동 발송 (지금 1차 발송 / 지금 재발송) */
 async function sendNow(projectId, messageType = 'FIRST') {
   const project = getProject(projectId);
@@ -500,6 +541,9 @@ module.exports = {
   processDue,
   sendScheduledMessage,
   sendNow,
+  balanceFailures,
+  requeueBalanceFailures,
+  nextTenAm,
   onPhotoSubmitted,
   startScheduler,
   stopScheduler,

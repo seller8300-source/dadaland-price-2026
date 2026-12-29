@@ -857,3 +857,27 @@ test('고객 화면에 필수·선택 표시와 전화번호 입력 제한이 �
   // 사진 장수 초과 안내를 띄울 자리
   assert.match(html, /id="picknote"/);
 });
+
+test('발송 로그: 잔액 부족 실패 건이 있으면 다시 보내기 버튼이 보이고, 누르면 다시 예약된다', async () => {
+  const { cookie, csrf } = await login();
+  const db = require('../src/db').getDb();
+  db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run('잔액테스트', '01099990001', new Date().toISOString());
+  const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, created_at, updated_at)
+              VALUES ('BAL-1', ?, '2026-12-01', 'tok-bal-1', 'READY', ?, ?)`).run(cid, new Date().toISOString(), new Date().toISOString());
+  const pid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, failure_reason, created_at)
+              VALUES (?, 'FIRST', 'FAILED', '알림톡 실패(NotEnoughBalance 보유 잔액이 부족)', ?)`).run(pid, new Date().toISOString());
+  const page = await (await fetch(`${base}/admin/messages`, { headers: { cookie } })).text();
+  assert.match(page, /충전 잔액이 부족해 못 보낸 메시지 1건/);
+  const res = await fetch(`${base}/admin/messages/requeue`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ when: 'next10', csrf }),
+  });
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /^\/admin\/messages\?f=requeued&a=1&filter=SCHEDULED$/);
+  const m = db.prepare('SELECT * FROM messages WHERE project_id = ?').get(pid);
+  assert.equal(m.status, 'SCHEDULED');
+  assert.match(m.scheduled_at, /T01:00:00\.000Z$/);
+});

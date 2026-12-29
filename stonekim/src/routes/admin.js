@@ -68,6 +68,7 @@ const FLASH = {
   password_failed: () => ['err', '현재 비밀번호가 올바르지 않거나 새 비밀번호가 너무 짧습니다.'],
   csrf: () => ['err', '요청이 만료되었습니다. 다시 시도해 주세요.'],
   not_found: () => ['err', '대상을 찾을 수 없습니다.'],
+  requeued: (n) => ['ok', `잔액 부족으로 실패한 ${n || 0}건을 다시 예약했습니다. 발송 직전에 사진 등록·제외 명단·중복 번호를 다시 확인합니다.`],
   excluded_blocked: () => ['err', '발송 제외 또는 사진 등록 상태라 발송하지 않았습니다.'],
 };
 
@@ -193,6 +194,7 @@ function dashboard(req, res, url, session) {
     view.dashboardPage({
       stats: stats.dashboard(),
       kpi: stats.kpi(),
+      balanceFailed: scheduler.balanceFailures(),
       syncLast: (() => {
         try { return JSON.parse(getSetting('ecount_sync_last', '') || 'null'); } catch { return null; }
       })(),
@@ -307,6 +309,16 @@ function rewardsList(req, res, url, session) {
   );
 }
 
+async function requeueFailed(req, res, session) {
+  const fields = await readFormBody(req, res);
+  if (!fields) return true;
+  if (!csrfOk(session, fields)) return http.redirect(res, flashUrl('/admin/messages', 'csrf'));
+  const at = fields.when === 'now' ? new Date().toISOString() : scheduler.nextTenAm();
+  const n = scheduler.requeueBalanceFailures(at);
+  audit(session, 'REQUEUE_FAILED', null, `${n}건 · ${fields.when === 'now' ? '지금' : '다음 10시'}`, http.clientIp(req));
+  return http.redirect(res, `${flashUrl('/admin/messages', 'requeued', n)}&filter=SCHEDULED`);
+}
+
 function messagesLog(req, res, url, session) {
   const db = getDb();
   const filter = url.searchParams.get('filter') || 'all';
@@ -331,7 +343,10 @@ function messagesLog(req, res, url, session) {
     .all(...args, PAGE_SIZE, (current - 1) * PAGE_SIZE);
   return http.html(
     res,
-    view.messagesPage({ rows, filter, page: current, pages, session, flash: flashFrom(url), stats: stats.kpi() })
+    view.messagesPage({
+      rows, filter, page: current, pages, session, flash: flashFrom(url), stats: stats.kpi(),
+      balanceFailed: scheduler.balanceFailures(),
+    })
   );
 }
 
@@ -939,6 +954,7 @@ async function handle(req, res, url) {
   if (pathname === '/admin/review' && req.method === 'GET') return reviewQueue(req, res, url, session);
   if (pathname === '/admin/rewards' && req.method === 'GET') return rewardsList(req, res, url, session);
   if (pathname === '/admin/messages' && req.method === 'GET') return messagesLog(req, res, url, session);
+  if (pathname === '/admin/messages/requeue' && req.method === 'POST') return requeueFailed(req, res, session);
   if (pathname === '/admin/settings') {
     if (req.method === 'GET') return settingsPage(req, res, url, session);
     if (req.method === 'POST') return settingsSave(req, res, session);

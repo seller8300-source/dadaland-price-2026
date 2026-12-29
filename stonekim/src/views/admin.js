@@ -299,7 +299,7 @@ function pct(value) {
   return `${(Number(value || 0) * 100).toFixed(1)}%`;
 }
 
-function dashboardPage({ stats, kpi, session, flash, recent, syncLast = null }) {
+function dashboardPage({ stats, kpi, session, flash, recent, syncLast = null, balanceFailed = 0 }) {
   const tile = (k, v, extra = '', hi = false) =>
     `<div class="tile${hi ? ' hi' : ''}"><div class="k">${escapeHtml(k)}</div><div class="v">${v}${extra}</div></div>`;
 
@@ -324,6 +324,12 @@ ${
   stats.pending_review
     ? `<div class="todo"><span>📷 검수를 기다리는 사진이 <b>${stats.pending_review}건</b> 있습니다.</span>
          <a class="btn sm" href="/admin/review">사진 검수하러 가기</a></div>`
+    : ''
+}
+${
+  balanceFailed
+    ? `<div class="todo"><span>💳 솔라피 <b>충전 잔액 부족으로 못 보낸 메시지 ${balanceFailed}건</b> — 충전 후 발송 로그에서 다시 보내기를 눌러 주세요.</span>
+         <a class="btn sm" href="/admin/messages?filter=FAILED">발송 로그로</a></div>`
     : ''
 }
 ${
@@ -726,7 +732,18 @@ function rewardsPage({ rows, filter, totals, session, flash }) {
   return layout({ title: '리워드', active: '/admin/rewards', session, content, flash });
 }
 
-function messagesPage({ rows, filter, page, pages, session, flash, stats }) {
+function balanceFailBox(n, session) {
+  if (!n) return '';
+  return `<div class="todo"><span>💳 솔라피 <b>충전 잔액이 부족해 못 보낸 메시지 ${n}건</b>이 있습니다.
+    솔라피에서 충전한 뒤 아래 버튼을 누르면 다시 보냅니다. (사진 등록·제외 명단·같은 번호는 발송 직전에 다시 걸러집니다)</span>
+    <form method="post" action="/admin/messages/requeue" style="display:flex;gap:6px;align-items:center;margin:0">
+      <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+      <select name="when"><option value="next10">다음 오전 10시에</option><option value="now">지금 바로</option></select>
+      <button class="btn sm" type="submit">충전했어요 · 다시 보내기</button>
+    </form></div>`;
+}
+
+function messagesPage({ rows, filter, page, pages, session, flash, stats, balanceFailed = 0 }) {
   const links = [
     ['all', '전체'],
     ['SCHEDULED', '예약'],
@@ -762,6 +779,7 @@ function messagesPage({ rows, filter, page, pages, session, flash, stats }) {
   const content = `
 <h1 class="page">발송 로그</h1>
 <div class="page-sub">총 ${stats.messages_total}건 발송 · 알림톡 성공률 ${pct(stats.alimtalk_rate)} · SMS 대체 ${stats.sms_fallback}건 · 실패 ${stats.failed}건</div>
+${balanceFailBox(balanceFailed, session)}
 <div class="filters">${links}</div>
 <div class="card" style="padding:0"><div class="tablewrap"><table>
   <thead><tr><th>고객</th><th>주문</th><th>종류</th><th>발송일시</th><th>상태</th><th>채널</th><th>사진</th><th>비고</th></tr></thead>
