@@ -928,7 +928,9 @@ test('사진 검수: 남은 사진을 한 번에 사용불가로 정리하면 �
     body: new URLSearchParams({ action: 'unusable', csrf }),
   });
   assert.equal(res.status, 302);
-  assert.match(res.headers.get('location'), /^\/admin\/review\?f=review_all&a=2&b=u$/);
+  assert.match(res.headers.get('location'), /^\/admin\/review\?f=review_all&a=2&b=1$/);
+  const after = await (await fetch(`${base}${res.headers.get('location')}`, { headers: { cookie } })).text();
+  assert.match(after, /남은 사진 2장을 사용불가로 정리했습니다/);
   const st = db.prepare('SELECT review_status, is_best FROM photos WHERE project_id = ? ORDER BY photo_id').all(pid);
   assert.deepEqual(st.map((s) => s.review_status), ['UNUSABLE', 'UNUSABLE', 'USABLE']);
   assert.equal(st[2].is_best, 1);

@@ -35,7 +35,8 @@ const FLASH = {
   photo_error: () => ['err', '사진 등록에 실패했습니다. 파일 형식과 용량을 확인해 주세요.'],
   reward_saved: () => ['ok', '리워드 정보를 저장했습니다.'],
   reviewed: () => ['ok', '검수 결과를 반영했습니다.'],
-  review_all: (n, kind) => ['ok', `남은 사진 ${n || 0}장을 ${kind === 'u' ? '사용불가' : '사용가능'}로 정리했습니다.`],
+  // kind: 1 = 사용불가, 2 = 사용가능 (flashFrom 이 숫자로만 넘겨 준다)
+  review_all: (n, kind) => ['ok', `남은 사진 ${n || 0}장을 ${kind === 1 ? '사용불가로' : '사용가능으로'} 정리했습니다.`],
   imported: (created, scheduled) => [
     'ok',
     `${created || 0}건을 등록했습니다. (자동발송 예약 ${scheduled || 0}건)`,
@@ -499,7 +500,7 @@ async function actionReviewAll(req, res, session, projectId) {
   if (!status) return http.redirect(res, '/admin/review');
   const n = photosLib.reviewRemaining(projectId, status);
   audit(session, 'PHOTO_REVIEW_ALL', projectId, `${status} ${n}장`, http.clientIp(req));
-  return http.redirect(res, flashUrl('/admin/review', 'review_all', n, status === 'UNUSABLE' ? 'u' : 'a'));
+  return http.redirect(res, flashUrl('/admin/review', 'review_all', n, status === 'UNUSABLE' ? 1 : 2));
 }
 
 async function actionAdminPhotoUpload(req, res, session, projectId) {
