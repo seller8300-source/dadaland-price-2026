@@ -905,3 +905,46 @@ test('발송 로그: 실제 도착한 실패 건을 주문번호로 바로잡는
   assert.equal(m.status, 'SENT');
   assert.equal(m.sent_at, '2026-12-29T01:01:00.000Z');
 });
+
+test('사진 검수: 남은 사진을 한 번에 사용불가로 정리하면 검수 목록에서 빠진다 (이미 정한 사진은 그대로)', async () => {
+  const { cookie, csrf } = await login();
+  const db = require('../src/db').getDb();
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run('검수정리테스트', '01099990003', now);
+  const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, photo_submitted_at, created_at, updated_at)
+              VALUES ('REV-ALL-1', ?, '2026-12-01', 'tok-rev-1', 'PHOTO_SUBMITTED', ?, ?, ?)`).run(cid, now, now, now);
+  const pid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  const ins = db.prepare('INSERT INTO photos (project_id, file_url, created_at, review_status, is_best) VALUES (?,?,?,?,?)');
+  ins.run(pid, 'x/1.jpg', now, 'PENDING', 0);
+  ins.run(pid, 'x/2.jpg', now, 'PENDING', 0);
+  ins.run(pid, 'x/3.jpg', now, 'USABLE', 1);
+  let page = await (await fetch(`${base}/admin/review`, { headers: { cookie } })).text();
+  assert.match(page, /REV-ALL-1/);
+  assert.match(page, /남은 사진 모두 사용불가/);
+  const res = await fetch(`${base}/admin/projects/${pid}/review-all`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'unusable', csrf }),
+  });
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /^\/admin\/review\?f=review_all&a=2&b=u$/);
+  const st = db.prepare('SELECT review_status, is_best FROM photos WHERE project_id = ? ORDER BY photo_id').all(pid);
+  assert.deepEqual(st.map((s) => s.review_status), ['UNUSABLE', 'UNUSABLE', 'USABLE']);
+  assert.equal(st[2].is_best, 1);
+  page = await (await fetch(`${base}/admin/review`, { headers: { cookie } })).text();
+  assert.doesNotMatch(page, /REV-ALL-1/);
+});
+
+test('사진 검수: 잘못된 값이나 CSRF 없이는 바뀌지 않는다', async () => {
+  const { cookie } = await login();
+  const db = require('../src/db').getDb();
+  const pid = db.prepare("SELECT project_id FROM projects WHERE order_number = 'REV-ALL-1'").get().project_id;
+  db.prepare("UPDATE photos SET review_status = 'PENDING' WHERE project_id = ? AND file_url = 'x/1.jpg'").run(pid);
+  await fetch(`${base}/admin/projects/${pid}/review-all`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'usable', csrf: 'wrong' }),
+  });
+  assert.equal(db.prepare("SELECT review_status FROM photos WHERE project_id = ? AND file_url = 'x/1.jpg'").get(pid).review_status, 'PENDING');
+});

@@ -141,6 +141,14 @@ function setReview(photoId, reviewStatus) {
   getDb().prepare('UPDATE photos SET review_status = ? WHERE photo_id = ?').run(reviewStatus, photoId);
 }
 
+/** 아직 검수하지 않은(PENDING) 사진을 한 번에 사용가능/사용불가로 정한다. 이미 정한 사진은 그대로 둔다. */
+function reviewRemaining(projectId, reviewStatus) {
+  if (!['USABLE', 'UNUSABLE'].includes(reviewStatus)) throw new Error('잘못된 검수 값');
+  return getDb()
+    .prepare("UPDATE photos SET review_status = ? WHERE project_id = ? AND review_status = 'PENDING'")
+    .run(reviewStatus, projectId).changes;
+}
+
 function setBest(photoId, isBest) {
   getDb().prepare('UPDATE photos SET is_best = ? WHERE photo_id = ?').run(isBest ? 1 : 0, photoId);
 }
@@ -164,6 +172,7 @@ module.exports = {
   getPhoto,
   absolutePath,
   setReview,
+  reviewRemaining,
   setBest,
   deletePhoto,
 };

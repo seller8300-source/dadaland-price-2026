@@ -681,6 +681,11 @@ function reviewPage({ rows, session, flash }) {
       .join('')}</div>
     <div class="row" style="margin-top:12px">
       <a class="btn sm ghost" href="/admin/projects/${r.project_id}">검수하기</a>
+      <form method="post" action="/admin/projects/${r.project_id}/review-all" style="display:inline-flex;gap:6px;margin:0">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        <button class="btn sm ghost" name="action" value="usable" type="submit">남은 사진 모두 사용가능</button>
+        <button class="btn sm ghost" name="action" value="unusable" type="submit">남은 사진 모두 사용불가</button>
+      </form>
       <span class="small muted">${escapeHtml(r.product || '')} · ${escapeHtml(r.region || '')}</span>
     </div>
   </div>`
