@@ -85,6 +85,12 @@ function dashboard(month = currentMonth()) {
     reward_paid_count: rewardPaid.c,
     reward_paid_amount: rewardPaid.total,
     pending_review: pendingReview,
+    // 사진 검수 화면과 같은 기준: 아직 정하지 않은(PENDING) 사진이 남은 현장 수
+    photo_review_pending: one(
+      `SELECT COUNT(*) AS c FROM projects p
+        WHERE p.photo_submitted_at IS NOT NULL
+          AND EXISTS (SELECT 1 FROM photos ph WHERE ph.project_id = p.project_id AND ph.review_status = 'PENDING')`
+    ).c,
     scheduled_ahead: scheduledAhead,
     // 이카운트 자동 등록에서 연락처가 깔끔하지 않아 발송 보류로 들어간 주문 (월과 무관하게 남은 것 전부)
     phone_check: one(

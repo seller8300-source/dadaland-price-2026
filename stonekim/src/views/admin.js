@@ -322,9 +322,15 @@ function dashboardPage({ stats, kpi, session, flash, recent, syncLast = null, ba
 <div class="page-sub">${escapeHtml(stats.month)} 현황 · 가장 중요한 지표는 <b>시공사진 등록률</b>입니다.</div>
 
 ${
-  stats.pending_review
-    ? `<div class="todo"><span>📷 검수를 기다리는 사진이 <b>${stats.pending_review}건</b> 있습니다.</span>
+  stats.photo_review_pending
+    ? `<div class="todo"><span>📷 사진 검수를 기다리는 현장이 <b>${stats.photo_review_pending}건</b> 있습니다.</span>
          <a class="btn sm" href="/admin/review">사진 검수하러 가기</a></div>`
+    : ''
+}
+${
+  stats.pending_review
+    ? `<div class="todo"><span>🎁 상품권 지급 여부를 정해야 하는 현장이 <b>${stats.pending_review}건</b> 있습니다.</span>
+         <a class="btn sm" href="/admin/rewards?filter=PENDING">리워드로 가기</a></div>`
     : ''
 }
 ${

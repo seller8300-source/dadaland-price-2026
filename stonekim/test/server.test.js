@@ -950,3 +950,22 @@ test('사진 검수: 잘못된 값이나 CSRF 없이는 바뀌지 않는다', as
   });
   assert.equal(db.prepare("SELECT review_status FROM photos WHERE project_id = ? AND file_url = 'x/1.jpg'").get(pid).review_status, 'PENDING');
 });
+
+test('대시보드의 사진 검수 대기 수는 사진 검수 화면의 수와 같다', async () => {
+  const { cookie } = await login();
+  const db = require('../src/db').getDb();
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run('대시보드수', '01099990004', now);
+  const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, photo_submitted_at, created_at, updated_at)
+              VALUES ('DASH-1', ?, '2026-12-01', 'tok-dash-1', 'PHOTO_SUBMITTED', ?, ?, ?)`).run(cid, now, now, now);
+  const pid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare("INSERT INTO photos (project_id, file_url, created_at) VALUES (?, 'd/1.jpg', ?)").run(pid, now);
+  db.prepare("INSERT INTO rewards (project_id, amount, status, created_at, updated_at) VALUES (?, 30000, 'PENDING', ?, ?)").run(pid, now, now);
+  const review = await (await fetch(`${base}/admin/review`, { headers: { cookie } })).text();
+  const dash = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+  const n = Number(review.match(/검수 대기 (\d+)건/)[1]);
+  assert.ok(n >= 1);
+  assert.match(dash, new RegExp(`사진 검수를 기다리는 현장이 <b>${n}건</b>`));
+  assert.match(dash, /상품권 지급 여부를 정해야 하는 현장이/);
+});
