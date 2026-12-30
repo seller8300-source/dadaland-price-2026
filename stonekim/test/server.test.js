@@ -881,3 +881,27 @@ test('발송 로그: 잔액 부족 실패 건이 있으면 다시 보내기 버�
   assert.equal(m.status, 'SCHEDULED');
   assert.match(m.scheduled_at, /T01:00:00\.000Z$/);
 });
+
+test('발송 로그: 실제 도착한 실패 건을 주문번호로 바로잡는다', async () => {
+  const { cookie, csrf } = await login();
+  const db = require('../src/db').getDb();
+  db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run('정정테스트', '01099990002', new Date().toISOString());
+  const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, created_at, updated_at)
+              VALUES ('2026/12/20 -1', ?, '2026-12-20', 'tok-fix-1', 'READY', ?, ?)`).run(cid, new Date().toISOString(), new Date().toISOString());
+  const pid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, failure_reason, created_at)
+              VALUES (?, 'FIRST', 'FAILED', 'NotEnoughBalance', ?)`).run(pid, new Date().toISOString());
+  const page = await (await fetch(`${base}/admin/messages`, { headers: { cookie } })).text();
+  assert.match(page, /실제로는 도착한 실패 건 바로잡기/);
+  const res = await fetch(`${base}/admin/messages/mark-delivered`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ orders: '2026/12/20 -1\r\n없는번호', sent_at: '2026-12-29 10:01', csrf }),
+  });
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /f=marked&a=1&b=1/);
+  const m = db.prepare("SELECT * FROM messages WHERE project_id = ? AND message_type = 'FIRST'").get(pid);
+  assert.equal(m.status, 'SENT');
+  assert.equal(m.sent_at, '2026-12-29T01:01:00.000Z');
+});

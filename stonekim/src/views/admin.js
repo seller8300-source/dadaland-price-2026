@@ -277,6 +277,7 @@ const MESSAGE_STATUS_BADGE = {
   SENT: ['발송완료', 'b-green'],
   SENT_SMS: ['SMS 대체', 'b-amber'],
   FAILED: ['발송실패', 'b-red'],
+  SENDING: ['발송 중', 'b-amber'],
   CANCELED_PHOTO: ['사진등록 취소', 'b-blue'],
   CANCELED_ADMIN: ['관리자 중단', 'b-gray'],
 };
@@ -780,6 +781,19 @@ function messagesPage({ rows, filter, page, pages, session, flash, stats, balanc
 <h1 class="page">발송 로그</h1>
 <div class="page-sub">총 ${stats.messages_total}건 발송 · 알림톡 성공률 ${pct(stats.alimtalk_rate)} · SMS 대체 ${stats.sms_fallback}건 · 실패 ${stats.failed}건</div>
 ${balanceFailBox(balanceFailed, session)}
+${
+  session.role === 'OWNER'
+    ? `<details class="card" style="margin-bottom:12px"><summary class="small">🔧 실제로는 도착한 실패 건 바로잡기 (솔라피 발송내역으로 확인한 경우)</summary>
+  <form method="post" action="/admin/messages/mark-delivered" style="margin-top:8px">
+    <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+    <div class="field"><label>주문번호 (한 줄에 하나, 예: 2026/12/22 -39)</label><textarea name="orders" rows="4"></textarea></div>
+    <div class="field"><label>실제 발송 시각 (KST, 예: 2026-12-29 10:01)</label><input name="sent_at" placeholder="2026-12-29 10:01"></div>
+    <label class="small" style="display:block;margin:6px 0"><input type="checkbox" name="no_followup" value="1"> 2차(후속)는 보내지 않음 — 이미 여러 통을 받은 고객일 때</label>
+    <button class="btn sm" type="submit">발송완료로 바로잡기</button>
+    <div class="small muted">고객에게 다시 보내지 않습니다. 기록만 '발송완료'로 바꾸고, 2차가 켜진 주문은 그 시각 기준으로 2차를 예약합니다.</div>
+  </form></details>`
+    : ''
+}
 <div class="filters">${links}</div>
 <div class="card" style="padding:0"><div class="tablewrap"><table>
   <thead><tr><th>고객</th><th>주문</th><th>종류</th><th>발송일시</th><th>상태</th><th>채널</th><th>사진</th><th>비고</th></tr></thead>

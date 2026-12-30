@@ -349,6 +349,12 @@ async function sendScheduledMessage(row) {
   // 시방서 템플릿은 제품군만 쓴다. 빈 값으로 보내면 카카오가 발송을 거부한다.
   // 오픈채팅방 공지로 안내할 때는 문구에 제품군이 없으니 변수도 보내지 않는다.
   if (isGuide && !spec.viaChat()) variables['#{제품군}'] = productGroup || spec.FALLBACK;
+  // 같은 메시지를 두 번 보내지 않도록, 보내기 직전에 '발송 중'으로 잡는다.
+  // 이미 다른 처리가 잡아 갔으면(상태가 SCHEDULED 가 아니면) 건너뛴다.
+  const claimed = getDb()
+    .prepare("UPDATE messages SET status = 'SENDING' WHERE message_id = ? AND status = 'SCHEDULED'")
+    .run(row.message_id).changes;
+  if (!claimed) return { skipped: 'ALREADY_TAKEN', message_id: row.message_id };
   const result = await deliver({ phone: row.phone, body, messageType: row.message_type, variables });
   const sentAt = nowIso();
   markMessage(row.message_id, result, body, sentAt, row.phone);
@@ -445,6 +451,46 @@ function requeueBalanceFailures(at) {
   return n;
 }
 
+/**
+ * 서버에는 실패로 남았지만 솔라피 발송내역에서 실제 도착이 확인된 1차를 '발송완료'로 바로잡는다.
+ * 2차가 켜져 있는 주문은 그 발송 시각 기준으로 2차를 예약한다.
+ * @param {string[]} orderNumbers 주문번호 (예: '2026/12/22 -39')
+ * @param {string} sentAt 실제 발송 시각 ISO
+ * @param {{followUp?: boolean}} [opts] followUp=false 면 2차를 예약하지 않고 그 주문의 후속을 끈다
+ */
+function markDelivered(orderNumbers, sentAt, { followUp = true } = {}) {
+  const db = getDb();
+  const result = { fixed: 0, followups: 0, not_found: [] };
+  const findMsg = db.prepare(
+    `SELECT m.message_id, m.project_id, m.message_type FROM messages m
+       JOIN projects p ON p.project_id = m.project_id
+      WHERE p.order_number = ? AND m.status = 'FAILED' AND m.message_type IN ('FIRST','SECOND','FINAL')
+      ORDER BY m.message_id DESC LIMIT 1`
+  );
+  const fix = db.prepare(
+    `UPDATE messages SET status = 'SENT', channel = 'ALIMTALK', sent_at = ?,
+            failure_reason = '솔라피 발송내역으로 실제 도착 확인 (서버 기록 정정)'
+      WHERE message_id = ? AND status = 'FAILED'`
+  );
+  for (const raw of orderNumbers) {
+    const order = String(raw || '').trim();
+    if (!order) continue;
+    const m = findMsg.get(order);
+    if (!m) { result.not_found.push(order); continue; }
+    if (!fix.run(sentAt, m.message_id).changes) { result.not_found.push(order); continue; }
+    result.fixed++;
+    const project = getProject(m.project_id);
+    if (project && !STOP_STATUSES.has(project.status)) setProjectStatus(m.project_id, SENT_STATUS[m.message_type]);
+    if (!followUp) {
+      // 이미 여러 통을 받은 고객이라 후속 안내는 보내지 않는다.
+      db.prepare('UPDATE projects SET followup_off = 1, updated_at = ? WHERE project_id = ?').run(nowIso(), m.project_id);
+      continue;
+    }
+    if (scheduleFollowUp(m.project_id, m.message_type, sentAt)) result.followups++;
+  }
+  return result;
+}
+
 /** 다음 오전 10시(KST). 지금이 10시 전이면 오늘 10시. */
 function nextTenAm(now = new Date()) {
   const today = toDateString(now);
@@ -510,13 +556,20 @@ let timer = null;
 
 function startScheduler(intervalMs = 60000) {
   if (timer) return timer;
+  // 2026-12-29: 400건을 한 번에 보내는 동안 1분 뒤 다음 처리가 겹쳐 돌아 같은 고객에게 두 번씩 나갔다.
+  // 앞 처리가 끝나기 전에는 다음 처리를 시작하지 않는다.
+  let running = false;
   const tick = async () => {
+    if (running) return;
+    running = true;
     try {
       const res = await processDue(new Date());
       const sent = res.filter((r) => r.sent).length;
       if (sent > 0) console.log(`[scheduler] ${sent}건 발송 처리`);
     } catch (err) {
       console.error('[scheduler] 오류:', err.message);
+    } finally {
+      running = false;
     }
   };
   timer = setInterval(tick, intervalMs);
@@ -550,6 +603,7 @@ module.exports = {
   sendNow,
   balanceFailures,
   requeueBalanceFailures,
+  markDelivered,
   nextTenAm,
   onPhotoSubmitted,
   startScheduler,

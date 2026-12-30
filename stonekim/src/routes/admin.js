@@ -68,6 +68,8 @@ const FLASH = {
   password_failed: () => ['err', '현재 비밀번호가 올바르지 않거나 새 비밀번호가 너무 짧습니다.'],
   csrf: () => ['err', '요청이 만료되었습니다. 다시 시도해 주세요.'],
   not_found: () => ['err', '대상을 찾을 수 없습니다.'],
+  marked: (n, miss) => ['ok', `${n || 0}건을 발송완료로 바로잡았습니다.${miss ? ` (주문번호를 못 찾았거나 실패 상태가 아닌 건 ${miss}건)` : ''}`],
+  mark_bad_time: () => ['err', '발송 시각을 2026-12-29 10:01 처럼 적어 주세요.'],
   requeued: (n) => ['ok', `잔액 부족으로 실패한 ${n || 0}건을 다시 예약했습니다. 발송 직전에 사진 등록·제외 명단·중복 번호를 다시 확인합니다.`],
   excluded_blocked: () => ['err', '발송 제외 또는 사진 등록 상태라 발송하지 않았습니다.'],
 };
@@ -307,6 +309,20 @@ function rewardsList(req, res, url, session) {
       flash: flashFrom(url),
     })
   );
+}
+
+async function markDeliveredAction(req, res, session) {
+  if (!auth.isOwner(session)) return http.text(res, '권한이 없습니다. 관리자에게 문의하세요.', 403);
+  const fields = await readFormBody(req, res);
+  if (!fields) return true;
+  if (!csrfOk(session, fields)) return http.redirect(res, flashUrl('/admin/messages', 'csrf'));
+  const m = String(fields.sent_at || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/);
+  if (!m) return http.redirect(res, flashUrl('/admin/messages', 'mark_bad_time'));
+  const sentAt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5])).toISOString();
+  const orders = String(fields.orders || '').split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
+  const r = scheduler.markDelivered(orders, sentAt, { followUp: fields.no_followup !== '1' });
+  audit(session, 'MARK_DELIVERED', null, `${r.fixed}건 정정 · 2차 예약 ${r.followups}건 · 못 찾음 ${r.not_found.length}건 (${r.not_found.slice(0, 20).join(' / ')})`, http.clientIp(req));
+  return http.redirect(res, flashUrl('/admin/messages', 'marked', r.fixed, r.not_found.length));
 }
 
 async function requeueFailed(req, res, session) {
@@ -955,6 +971,7 @@ async function handle(req, res, url) {
   if (pathname === '/admin/rewards' && req.method === 'GET') return rewardsList(req, res, url, session);
   if (pathname === '/admin/messages' && req.method === 'GET') return messagesLog(req, res, url, session);
   if (pathname === '/admin/messages/requeue' && req.method === 'POST') return requeueFailed(req, res, session);
+  if (pathname === '/admin/messages/mark-delivered' && req.method === 'POST') return markDeliveredAction(req, res, session);
   if (pathname === '/admin/settings') {
     if (req.method === 'GET') return settingsPage(req, res, url, session);
     if (req.method === 'POST') return settingsSave(req, res, session);

@@ -313,3 +313,48 @@ test('등록 뒤에 제외 명단에 넣은 업체는 자동 발송 직전에 �
   assert.equal(db.prepare('SELECT message_excluded FROM projects WHERE project_id = ?').get(id).message_excluded, 1);
   setSetting('exclude_list', '');
 });
+
+test('같은 예약을 두 처리가 동시에 잡아도 한 번만 보낸다', async () => {
+  const id = createProject({ order: 'SK960', shipDate: '2026-12-01' });
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, scheduled_at, created_at)
+              VALUES (?, 'FIRST', 'SCHEDULED', ?, ?)`).run(id, '2026-12-01T01:00:00.000Z', nowIso());
+  // 두 처리가 같은 목록을 이미 받아 든 상황 (12/29 사고와 같은 상황)
+  const row = scheduler.dueMessages(new Date('2026-12-02T00:00:00Z')).find((r) => r.project_id === id);
+  const [a, b] = await Promise.all([scheduler.sendScheduledMessage({ ...row }), scheduler.sendScheduledMessage({ ...row })]);
+  const results = [a, b];
+  assert.equal(results.filter((r) => r.sent === 'SENT').length, 1);
+  assert.equal(results.filter((r) => r.skipped === 'ALREADY_TAKEN').length, 1);
+  assert.equal(messagesOf(id)[0].status, 'SENT');
+});
+
+test('솔라피에서 실제 도착이 확인된 실패 건을 발송완료로 바로잡고 2차를 예약한다', () => {
+  setSetting('send_stages', '2');
+  const id = createProject({ order: '2026/12/22 -39', shipDate: '2026-12-15' });
+  const off = createProject({ order: '2026/11/11 -50', shipDate: '2026-11-11' });
+  db.prepare('UPDATE projects SET followup_off = 1 WHERE project_id = ?').run(off);
+  const ins = db.prepare(`INSERT INTO messages (project_id, message_type, status, failure_reason, created_at)
+                          VALUES (?, 'FIRST', 'FAILED', 'NotEnoughBalance', ?)`);
+  ins.run(id, nowIso()); ins.run(off, nowIso());
+  const r = scheduler.markDelivered(['2026/12/22 -39', '2026/11/11 -50', '없는번호'], '2026-12-29T01:01:00.000Z');
+  assert.equal(r.fixed, 2);
+  assert.deepEqual(r.not_found, ['없는번호']);
+  const ms = messagesOf(id);
+  assert.equal(ms[0].status, 'SENT');
+  assert.equal(ms[1].message_type, 'SECOND');
+  assert.equal(toDateString(new Date(ms[1].scheduled_at)), '2027-01-05');
+  assert.equal(messagesOf(off).length, 1); // 1차만 주문은 2차 없음
+  assert.equal(db.prepare('SELECT status FROM projects WHERE project_id = ?').get(id).status, 'SENT_1');
+  assert.equal(scheduler.markDelivered(['2026/12/22 -39'], '2026-12-29T01:01:00.000Z').fixed, 0); // 두 번 눌러도 그대로
+});
+
+test('바로잡을 때 2차를 빼면 후속이 예약되지 않고 꺼진다', () => {
+  setSetting('send_stages', '2');
+  const id = createProject({ order: '2026/12/21 -27', shipDate: '2026-12-14' });
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, failure_reason, created_at)
+              VALUES (?, 'FIRST', 'FAILED', 'NotEnoughBalance', ?)`).run(id, nowIso());
+  const r = scheduler.markDelivered(['2026/12/21 -27'], '2026-12-29T01:01:00.000Z', { followUp: false });
+  assert.equal(r.fixed, 1);
+  assert.equal(r.followups, 0);
+  assert.equal(messagesOf(id).length, 1);
+  assert.equal(db.prepare('SELECT followup_off FROM projects WHERE project_id = ?').get(id).followup_off, 1);
+});
