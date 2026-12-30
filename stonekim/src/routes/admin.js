@@ -12,6 +12,7 @@ const templates = require('../templates');
 const rewardTiers = require('../reward');
 const messaging = require('../messaging');
 const view = require('../views/admin');
+const zip = require('../zip');
 const { nowIso, normalizePhone, normalizeDate, formatPhone, randomToken, toDateString } = require('../util');
 
 // 관리자만 들어갈 수 있는 화면
@@ -35,6 +36,7 @@ const FLASH = {
   photo_error: () => ['err', '사진 등록에 실패했습니다. 파일 형식과 용량을 확인해 주세요.'],
   reward_saved: () => ['ok', '리워드 정보를 저장했습니다.'],
   reviewed: () => ['ok', '검수 결과를 반영했습니다.'],
+  zip_empty: () => ['err', '받을 사진이 없습니다. 고른 조건(BEST·사용가능, 기간)을 확인해 주세요.'],
   // kind: 1 = 사용불가, 2 = 사용가능 (flashFrom 이 숫자로만 넘겨 준다)
   review_all: (n, kind) => ['ok', `남은 사진 ${n || 0}장을 ${kind === 1 ? '사용불가로' : '사용가능으로'} 정리했습니다.`],
   imported: (created, scheduled) => [
@@ -366,6 +368,90 @@ function messagesLog(req, res, url, session) {
       balanceFailed: scheduler.balanceFailures(),
     })
   );
+}
+
+/* ---------------------------------------------------------- 사진 ZIP 다운로드 */
+
+const REVIEW_LABEL = { USABLE: '사용가능', UNUSABLE: '사용불가', PENDING: '검수전' };
+
+function photoExt(photo) {
+  const m = String(photo.file_url || '').match(/\.([a-z0-9]{2,5})$/i);
+  return m ? m[1].toLowerCase() : 'jpg';
+}
+
+/** 한 현장의 사진들을 '현장폴더/01_BEST.jpg' 같은 이름으로 만든다. */
+function zipEntriesFor(project, photos, folder) {
+  return photos.map((p, i) => {
+    const label = p.is_best ? 'BEST' : REVIEW_LABEL[p.review_status] || '';
+    const name = `${String(i + 1).padStart(2, '0')}${label ? `_${label}` : ''}.${photoExt(p)}`;
+    let full = null;
+    try { full = photosLib.absolutePath(p); } catch { full = '/nonexistent'; }
+    return { name: folder ? `${folder}/${name}` : name, path: full, date: new Date(p.created_at) };
+  });
+}
+
+function projectFolderName(row) {
+  const day = row.photo_submitted_at ? toDateString(new Date(row.photo_submitted_at)) : '';
+  const order = String(row.order_number || '').replace(/\//g, '-').replace(/\s+/g, '');
+  return zip.safeName([day, row.customer_name, order].filter(Boolean).join('_'));
+}
+
+async function downloadProjectPhotos(req, res, session, projectId) {
+  const row = getDb()
+    .prepare(`SELECT p.*, c.name AS customer_name FROM projects p JOIN customers c ON c.customer_id = p.customer_id
+               WHERE p.project_id = ?`)
+    .get(projectId);
+  if (!row) return http.text(res, '주문을 찾을 수 없습니다.', 404);
+  const photos = photosLib.listPhotos(projectId);
+  if (!photos.length) return http.redirect(res, flashUrl(`/admin/projects/${projectId}`, 'zip_empty'));
+  const folder = projectFolderName(row);
+  audit(session, 'PHOTO_ZIP', projectId, `${photos.length}장`, http.clientIp(req));
+  await zip.streamZip(res, zipEntriesFor(row, photos, folder), `스톤킴_시공사진_${folder}.zip`);
+  return true;
+}
+
+/**
+ * 여러 현장 사진을 한 번에 받는다.
+ * scope: best = BEST 만, usable = BEST·사용가능 (기본), all = 사용불가 빼고 전부(검수 전 포함)
+ * from/to: 사진 등록일(YYYY-MM-DD, 한국 날짜) — 비우면 전체 기간
+ */
+async function downloadPhotosBulk(req, res, url, session) {
+  const scope = ['best', 'usable', 'all'].includes(url.searchParams.get('scope')) ? url.searchParams.get('scope') : 'usable';
+  const from = normalizeDate(url.searchParams.get('from') || '');
+  const to = normalizeDate(url.searchParams.get('to') || '');
+  const photoWhere = {
+    best: 'ph.is_best = 1',
+    usable: "(ph.is_best = 1 OR ph.review_status = 'USABLE')",
+    all: "ph.review_status <> 'UNUSABLE'",
+  }[scope];
+  const args = [];
+  let dateWhere = '';
+  // 등록 시각은 UTC 로 저장돼 있으므로 한국 날짜 경계(-9시간)로 바꿔 비교한다
+  if (from) { dateWhere += ' AND p.photo_submitted_at >= ?'; args.push(new Date(`${from}T00:00:00+09:00`).toISOString()); }
+  if (to) { dateWhere += ' AND p.photo_submitted_at < ?'; args.push(new Date(new Date(`${to}T00:00:00+09:00`).getTime() + 86400000).toISOString()); }
+  const rows = getDb()
+    .prepare(
+      `SELECT ph.*, p.order_number, p.photo_submitted_at, c.name AS customer_name
+         FROM photos ph
+         JOIN projects p ON p.project_id = ph.project_id
+         JOIN customers c ON c.customer_id = p.customer_id
+        WHERE p.photo_submitted_at IS NOT NULL AND p.order_number NOT LIKE 'TEST-%' AND ${photoWhere} ${dateWhere}
+        ORDER BY p.photo_submitted_at ASC, ph.project_id, ph.is_best DESC, ph.photo_id`
+    )
+    .all(...args);
+  if (!rows.length) return http.redirect(res, flashUrl('/admin/review', 'zip_empty'));
+  const byProject = new Map();
+  for (const r of rows) {
+    if (!byProject.has(r.project_id)) byProject.set(r.project_id, []);
+    byProject.get(r.project_id).push(r);
+  }
+  const entries = [];
+  for (const list of byProject.values()) entries.push(...zipEntriesFor(list[0], list, projectFolderName(list[0])));
+  const label = { best: 'BEST', usable: 'BEST_사용가능', all: '전체' }[scope];
+  const range = from || to ? `_${from || '처음'}~${to || '오늘'}` : '';
+  audit(session, 'PHOTO_ZIP_BULK', null, `${scope} ${from || '-'}~${to || '-'} · 현장 ${byProject.size}곳 · ${entries.length}장`, http.clientIp(req));
+  await zip.streamZip(res, entries, `스톤킴_시공사진_${label}${range}.zip`);
+  return true;
 }
 
 function serveMedia(req, res, photoId) {
@@ -981,6 +1067,7 @@ async function handle(req, res, url) {
   if (pathname === '/admin' && req.method === 'GET') return dashboard(req, res, url, session);
   if (pathname === '/admin/projects' && req.method === 'GET') return projectsList(req, res, url, session);
   if (pathname === '/admin/review' && req.method === 'GET') return reviewQueue(req, res, url, session);
+  if (pathname === '/admin/photos/download' && req.method === 'GET') return downloadPhotosBulk(req, res, url, session);
   if (pathname === '/admin/rewards' && req.method === 'GET') return rewardsList(req, res, url, session);
   if (pathname === '/admin/messages' && req.method === 'GET') return messagesLog(req, res, url, session);
   if (pathname === '/admin/messages/requeue' && req.method === 'POST') return requeueFailed(req, res, session);
@@ -1029,6 +1116,8 @@ async function handle(req, res, url) {
     return actionReward(req, res, session, Number(params.id));
   if ((params = http.match('/admin/projects/:id/photos', pathname)) && req.method === 'POST')
     return actionAdminPhotoUpload(req, res, session, Number(params.id));
+  if ((params = http.match('/admin/projects/:id/photos.zip', pathname)) && req.method === 'GET')
+    return downloadProjectPhotos(req, res, session, Number(params.id));
   if ((params = http.match('/admin/projects/:id/review-all', pathname)) && req.method === 'POST')
     return actionReviewAll(req, res, session, Number(params.id));
   if ((params = http.match('/admin/photos/:id/review', pathname)) && req.method === 'POST')

@@ -969,3 +969,93 @@ test('대시보드의 사진 검수 대기 수는 사진 검수 화면의 수와
   assert.match(dash, new RegExp(`사진 검수를 기다리는 현장이 <b>${n}건</b>`));
   assert.match(dash, /상품권 지급 여부를 정해야 하는 현장이/);
 });
+
+/** 테스트용 간단한 ZIP 읽기: 중앙 목록을 따라가며 이름과 내용을 꺼내고 CRC 를 확인한다. */
+function readZip(buf) {
+  const zlib = require('node:zlib');
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(eocd >= 0, 'ZIP 끝 표시가 없음');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const files = {};
+  for (let i = 0; i < count; i++) {
+    assert.equal(buf.readUInt32LE(p), 0x02014b50);
+    const crc = buf.readUInt32LE(p + 16);
+    const size = buf.readUInt32LE(p + 20);
+    const nlen = buf.readUInt16LE(p + 28);
+    const off = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nlen).toString('utf8');
+    assert.equal(buf.readUInt32LE(off), 0x04034b50);
+    const lnlen = buf.readUInt16LE(off + 26);
+    const data = buf.slice(off + 30 + lnlen, off + 30 + lnlen + size);
+    assert.equal(zlib.crc32(data) >>> 0, crc, `CRC 불일치: ${name}`);
+    files[name] = data;
+    p += 46 + nlen;
+  }
+  return files;
+}
+
+test('사진 ZIP: 현장 하나와 여러 현장(기간·BEST/사용가능)을 받을 수 있다', async () => {
+  const { cookie } = await login();
+  const db = require('../src/db').getDb();
+  const photosLib = require('../src/photos');
+  fs.mkdirSync(path.join(photosLib.UPLOAD_DIR, 'z'), { recursive: true });
+  const mk = (name, content) => { fs.writeFileSync(path.join(photosLib.UPLOAD_DIR, 'z', name), content); return `z/${name}`; };
+  const addProject = (order, cust, phone, submittedAt) => {
+    db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run(cust, phone, submittedAt);
+    const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+    db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, photo_submitted_at, created_at, updated_at)
+                VALUES (?, ?, '2026-12-01', ?, 'PHOTO_SUBMITTED', ?, ?, ?)`).run(order, cid, 'tok-' + order, submittedAt, submittedAt, submittedAt);
+    return db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  };
+  const ins = db.prepare('INSERT INTO photos (project_id, file_url, mime_type, created_at, review_status, is_best) VALUES (?,?,?,?,?,?)');
+  // 12/29 KST 에 올린 현장 (UTC 12/28 15:30 = KST 12/29 00:30)
+  const a = addProject('2026/12/20 -5', '오프앤온디자인', '01077770001', '2026-12-28T15:30:00.000Z');
+  ins.run(a, mk('a1.jpg', 'AAA-best'), 'image/jpeg', '2026-12-28T15:30:00.000Z', 'USABLE', 1);
+  ins.run(a, mk('a2.jpg', 'AAA-usable'), 'image/jpeg', '2026-12-28T15:30:00.000Z', 'USABLE', 0);
+  ins.run(a, mk('a3.jpg', 'AAA-bad'), 'image/jpeg', '2026-12-28T15:30:00.000Z', 'UNUSABLE', 0);
+  ins.run(a, mk('a4.heic', 'AAA-pending'), 'image/heic', '2026-12-28T15:30:00.000Z', 'PENDING', 0);
+  // 12/27 KST 에 올린 현장
+  const b = addProject('2026/12/10 -7', '디자인/뮤', '01077770002', '2026-12-27T03:00:00.000Z');
+  ins.run(b, mk('b1.jpg', 'BBB-usable'), 'image/jpeg', '2026-12-27T03:00:00.000Z', 'USABLE', 0);
+  // 테스트 현장은 일괄 받기에서 빠져야 함
+  const t = addProject('TEST-0101', '테스트', '01077770003', '2026-12-29T03:00:00.000Z');
+  ins.run(t, mk('t1.jpg', 'TTT'), 'image/jpeg', '2026-12-29T03:00:00.000Z', 'USABLE', 1);
+
+  // 1) 현장 하나: 사진 4장 모두 (사용불가 포함), 이름에 상태 표시
+  let res = await fetch(`${base}/admin/projects/${a}/photos.zip`, { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/zip');
+  assert.match(res.headers.get('content-disposition'), /filename\*=UTF-8''/);
+  let files = readZip(Buffer.from(await res.arrayBuffer()));
+  const names = Object.keys(files).sort();
+  assert.equal(names.length, 4);
+  assert.ok(names.every((n) => n.startsWith('2026-12-29_오프앤온디자인_2026-12-20-5/')), names.join(','));
+  assert.ok(names.some((n) => n.endsWith('01_BEST.jpg')));
+  assert.ok(names.some((n) => n.endsWith('_검수전.heic')));
+  assert.equal(files[names.find((n) => n.endsWith('01_BEST.jpg'))].toString(), 'AAA-best');
+
+  // 2) 여러 현장, 기본(BEST+사용가능), 전체 기간 → a 2장 + b 1장, TEST 제외
+  res = await fetch(`${base}/admin/photos/download`, { headers: { cookie } });
+  files = readZip(Buffer.from(await res.arrayBuffer()));
+  let list = Object.keys(files);
+  assert.ok(list.some((n) => n.includes('오프앤온디자인')));
+  assert.ok(list.some((n) => n.includes('디자인 뮤'))); // 이름의 / 는 공백으로
+  assert.ok(!list.some((n) => n.includes('테스트')));
+  assert.ok(!list.some((n) => n.includes('사용불가') || n.includes('검수전')));
+
+  // 3) 기간 12/29 하루, BEST만 → a 의 BEST 1장
+  res = await fetch(`${base}/admin/photos/download?scope=best&from=2026-12-29&to=2026-12-29`, { headers: { cookie } });
+  files = readZip(Buffer.from(await res.arrayBuffer()));
+  list = Object.keys(files);
+  assert.deepEqual(list, ['2026-12-29_오프앤온디자인_2026-12-20-5/01_BEST.jpg']);
+
+  // 4) 조건에 맞는 사진이 없으면 안내로 돌아간다
+  res = await fetch(`${base}/admin/photos/download?scope=best&from=2020-01-01&to=2020-01-02`, { headers: { cookie }, redirect: 'manual' });
+  assert.equal(res.status, 302);
+  assert.match(res.headers.get('location'), /zip_empty/);
+
+  // 5) 로그인 없이는 받을 수 없다
+  res = await fetch(`${base}/admin/projects/${a}/photos.zip`, { redirect: 'manual' });
+  assert.notEqual(res.status, 200);
+});

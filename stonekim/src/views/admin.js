@@ -620,7 +620,7 @@ function projectDetailPage({ project, customer, photos, messages, reward, reward
 <div class="card">
   <h2>시공사진 <span class="sub">${photos.length}장${
     project.review_text ? '' : ''
-  }</span></h2>
+  }</span>${photos.length ? ` <a class="btn sm ghost" style="margin-left:8px" href="/admin/projects/${project.project_id}/photos.zip">⬇ 사진 전체 받기 (ZIP)</a>` : ''}</h2>
   ${photos.length ? `<div class="photos">${photoCards}</div>` : '<div class="muted">등록된 사진이 없습니다.</div>'}
   ${
     project.review_text
@@ -687,6 +687,7 @@ function reviewPage({ rows, session, flash }) {
       .join('')}</div>
     <div class="row" style="margin-top:12px">
       <a class="btn sm ghost" href="/admin/projects/${r.project_id}">검수하기</a>
+      <a class="btn sm ghost" href="/admin/projects/${r.project_id}/photos.zip">⬇ ZIP</a>
       <form method="post" action="/admin/projects/${r.project_id}/review-all" style="display:inline-flex;gap:6px;margin:0">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <button class="btn sm ghost" name="action" value="usable" type="submit">남은 사진 모두 사용가능</button>
@@ -701,6 +702,17 @@ function reviewPage({ rows, session, flash }) {
   const content = `
 <h1 class="page">사진 검수</h1>
 <div class="page-sub">검수 대기 ${rows.length}건 · 사진별로 ★ BEST / 사용가능 / 사용불가를 지정합니다.</div>
+<form class="card" method="get" action="/admin/photos/download" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+  <b style="margin-right:4px">⬇ 고객 사진 한 번에 받기</b>
+  <select name="scope">
+    <option value="usable">BEST + 사용가능</option>
+    <option value="best">BEST만</option>
+    <option value="all">사용불가 빼고 전부 (검수 전 포함)</option>
+  </select>
+  <label class="small">등록일 <input type="date" name="from"></label> ~ <input type="date" name="to">
+  <button class="btn sm" type="submit">ZIP 받기</button>
+  <span class="small muted">현장별 폴더로 나눠 담습니다. 날짜를 비우면 전체 기간입니다.</span>
+</form>
 ${cards || '<div class="card muted">검수 대기 중인 현장이 없습니다.</div>'}`;
   return layout({ title: '사진 검수', active: '/admin/review', session, content, flash });
 }
