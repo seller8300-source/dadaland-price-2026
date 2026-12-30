@@ -620,8 +620,19 @@ function projectDetailPage({ project, customer, photos, messages, reward, reward
 <div class="card">
   <h2>시공사진 <span class="sub">${photos.length}장${
     project.review_text ? '' : ''
-  }</span>${photos.length ? ` <a class="btn sm ghost" style="margin-left:8px" href="/admin/projects/${project.project_id}/photos.zip">⬇ 사진 전체 받기 (ZIP)</a>` : ''}</h2>
+  }${photos.length ? ` <a class="btn sm ghost" style="margin-left:8px" href="/admin/projects/${project.project_id}/photos.zip">⬇ 사진 전체 받기 (ZIP)</a>` : ''}</span></h2>
   ${photos.length ? `<div class="photos">${photoCards}</div>` : '<div class="muted">등록된 사진이 없습니다.</div>'}
+  ${(() => {
+    if (!photos.length) return '';
+    const left = photos.filter((p) => p.review_status === 'PENDING').length;
+    if (!left) return '<div class="small" style="margin-top:10px;color:#1a7f37">✅ 검수 완료 — 모든 사진의 사용 여부를 정했습니다.</div>';
+    return `<form method="post" action="/admin/projects/${project.project_id}/review-all" class="row" style="margin-top:10px;gap:6px;align-items:center">
+      ${csrf}<input type="hidden" name="back" value="project">
+      <span class="small muted">검수 안 한 사진 ${left}장 →</span>
+      <button class="btn sm ghost" name="action" value="usable" type="submit">남은 사진 모두 사용가능</button>
+      <button class="btn sm ghost" name="action" value="unusable" type="submit">남은 사진 모두 사용불가</button>
+    </form>`;
+  })()}
   ${
     project.review_text
       ? `<div style="margin-top:16px"><div class="small muted">고객 시공후기</div><div style="margin-top:5px">${escapeHtml(project.review_text)}</div></div>`

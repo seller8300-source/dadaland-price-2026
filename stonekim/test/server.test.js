@@ -1059,3 +1059,29 @@ test('사진 ZIP: 현장 하나와 여러 현장(기간·BEST/사용가능)을 �
   res = await fetch(`${base}/admin/projects/${a}/photos.zip`, { redirect: 'manual' });
   assert.notEqual(res.status, 200);
 });
+
+test('주문 상세: 남은 사진 한 번에 정리 후 상세 화면으로 돌아오고 검수 완료가 보인다', async () => {
+  const { cookie, csrf } = await login();
+  const db = require('../src/db').getDb();
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?,?,?)').run('상세정리', '01099990005', now);
+  const cid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare(`INSERT INTO projects (order_number, customer_id, ship_date, upload_token, status, photo_submitted_at, created_at, updated_at)
+              VALUES ('DET-1', ?, '2026-12-01', 'tok-det-1', 'PHOTO_SUBMITTED', ?, ?, ?)`).run(cid, now, now, now);
+  const pid = db.prepare('SELECT last_insert_rowid() AS id').get().id;
+  db.prepare("INSERT INTO photos (project_id, file_url, created_at, is_best, review_status) VALUES (?, 'e/1.jpg', ?, 1, 'USABLE')").run(pid, now);
+  db.prepare("INSERT INTO photos (project_id, file_url, created_at) VALUES (?, 'e/2.jpg', ?)").run(pid, now);
+  let page = await (await fetch(`${base}/admin/projects/${pid}`, { headers: { cookie } })).text();
+  assert.match(page, /검수 안 한 사진 1장/);
+  const res = await fetch(`${base}/admin/projects/${pid}/review-all`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'usable', back: 'project', csrf }),
+  });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), `/admin/projects/${pid}?f=review_all&a=1&b=2`);
+  page = await (await fetch(`${base}${res.headers.get('location')}`, { headers: { cookie } })).text();
+  assert.match(page, /남은 사진 1장을 사용가능으로 정리했습니다/);
+  assert.match(page, /검수 완료/);
+  assert.doesNotMatch(page, /검수 안 한 사진/);
+});

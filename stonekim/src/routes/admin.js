@@ -581,12 +581,14 @@ async function actionPhotoReview(req, res, session, photoId) {
 async function actionReviewAll(req, res, session, projectId) {
   const fields = await readFormBody(req, res);
   if (!fields) return true;
-  if (!csrfOk(session, fields)) return http.redirect(res, flashUrl('/admin/review', 'csrf'));
+  // 주문 상세 화면에서 눌렀으면 그 화면으로, 검수 목록에서 눌렀으면 검수 목록으로 돌아간다
+  const back = fields.back === 'project' ? `/admin/projects/${projectId}` : '/admin/review';
+  if (!csrfOk(session, fields)) return http.redirect(res, flashUrl(back, 'csrf'));
   const status = fields.action === 'unusable' ? 'UNUSABLE' : fields.action === 'usable' ? 'USABLE' : null;
-  if (!status) return http.redirect(res, '/admin/review');
+  if (!status) return http.redirect(res, back);
   const n = photosLib.reviewRemaining(projectId, status);
   audit(session, 'PHOTO_REVIEW_ALL', projectId, `${status} ${n}장`, http.clientIp(req));
-  return http.redirect(res, flashUrl('/admin/review', 'review_all', n, status === 'UNUSABLE' ? 1 : 2));
+  return http.redirect(res, flashUrl(back, 'review_all', n, status === 'UNUSABLE' ? 1 : 2));
 }
 
 async function actionAdminPhotoUpload(req, res, session, projectId) {
