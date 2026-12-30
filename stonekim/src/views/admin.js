@@ -1076,7 +1076,7 @@ ${templateCard(templates)}
         <textarea name="exclude_list" rows="4" placeholder="한 줄에 하나씩&#10;010-1111-2222&#10;스톤킴대리점&#10;OO파트너스">${escapeHtml(settings.exclude_list || '')}</textarea>
         <div class="hint">휴대폰번호 또는 <b>거래처명·현장명에 들어가는 말</b>을 적습니다.
           여기에 걸리면 등록은 되지만 자동 발송에서 빠집니다 (주문 상세에 사유가 남습니다).<br>
-          이미 등록된 건에는 적용되지 않습니다. 그 건은 주문 상세에서 직접 발송 제외하세요.</div></div>
+          이미 등록된 건도 자동 발송 직전에 다시 확인해서, 명단에 걸리면 보내지 않고 발송 제외로 바꿉니다.</div></div>
     </div>
     <div class="row">
       <div class="field" style="margin:0"><label>같은 번호 재발송 방지 기간 (일)</label>

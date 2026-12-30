@@ -306,6 +306,13 @@ async function sendScheduledMessage(row) {
     cancelScheduled(project.project_id, 'CANCELED_ADMIN', '발송 제외 대상');
     return { skipped: 'EXCLUDED' };
   }
+  // 등록 뒤에 제외 명단에 추가한 업체도 자동 발송 직전에 한 번 더 거른다.
+  const listedBy = excludedReasonFor({ phone: row.phone, customer_name: row.customer_name, site_name: project.site_name });
+  if (listedBy) {
+    getDb().prepare('UPDATE projects SET message_excluded = 1, updated_at = ? WHERE project_id = ?').run(nowIso(), project.project_id);
+    cancelScheduled(project.project_id, 'CANCELED_ADMIN', listedBy);
+    return { skipped: 'EXCLUDED_LIST' };
+  }
   // 허용 번호 목록이 설정된 동안에는 그 외 번호로 나가지 않는다. 예약은 취소하지 않고 그대로 둔다.
   if (!isAllowed(row.phone)) {
     return { skipped: 'NOT_ALLOWLISTED' };

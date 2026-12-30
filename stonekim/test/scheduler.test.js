@@ -297,3 +297,19 @@ test('다음 오전 10시: 10시 전이면 오늘, 지나면 내일', () => {
   assert.equal(scheduler.nextTenAm(new Date('2026-12-29T00:30:00Z')), '2026-12-29T01:00:00.000Z');
   assert.equal(scheduler.nextTenAm(new Date('2026-12-29T05:40:00Z')), '2026-12-30T01:00:00.000Z');
 });
+
+test('등록 뒤에 제외 명단에 넣은 업체는 자동 발송 직전에 걸러진다', async () => {
+  const id = createProject({ order: 'SK950', shipDate: '2026-12-01' });
+  db.prepare("UPDATE customers SET name = '시공준비시작 인테리어' WHERE customer_id = (SELECT customer_id FROM projects WHERE project_id = ?)").run(id);
+  db.prepare(`INSERT INTO messages (project_id, message_type, status, scheduled_at, created_at)
+              VALUES (?, 'FIRST', 'SCHEDULED', ?, ?)`).run(id, '2026-12-01T01:00:00.000Z', nowIso());
+  setSetting('exclude_list', '이지플랜\n준비시작');
+  const results = await scheduler.processDue(new Date('2026-12-02T00:00:00Z'));
+  const mine = results.find((r) => r.skipped === 'EXCLUDED_LIST');
+  assert.ok(mine);
+  const [m] = messagesOf(id);
+  assert.equal(m.status, 'CANCELED_ADMIN');
+  assert.match(m.failure_reason, /준비시작/);
+  assert.equal(db.prepare('SELECT message_excluded FROM projects WHERE project_id = ?').get(id).message_excluded, 1);
+  setSetting('exclude_list', '');
+});
